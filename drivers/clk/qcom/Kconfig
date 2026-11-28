@@ -2428,5 +2428,40 @@ config SM_DEBUGCC_8450
           Say Y if you want to support the debug clocks such as
           clock measurement functionality.
 
+config SM_GCC_SHIMA
+	tristate "SHIMA Global Clock Controller"
+	depends on COMMON_CLK_QCOM
+	help
+	  Support for the global clock controller on Qualcomm Technologies, Inc
+	  Shima (SM7350) devices.
+
+config SM_DISPCC_SHIMA
+	tristate "SHIMA Display Clock Controller"
+	depends on SM_GCC_SHIMA
+	help
+	  Support for the display clock controller on Qualcomm Technologies, Inc
+	  Shima (SM7350) devices.
+
+config SM_CAMCC_SHIMA
+	tristate "SHIMA Camera Clock Controller"
+	depends on SM_GCC_SHIMA
+	help
+	  Support for the camera clock controller on Qualcomm Technologies, Inc
+	  Shima (SM7350) devices.
+
+config SM_GPUCC_SHIMA
+	tristate "SHIMA Graphics Clock Controller"
+	depends on SM_GCC_SHIMA
+	help
+	  Support for the graphics clock controller on Qualcomm Technologies, Inc
+	  Shima (SM7350) devices.
+
+config SM_VIDEOCC_SHIMA
+	tristate "SHIMA Video Clock Controller"
+	depends on SM_GCC_SHIMA
+	help
+	  Support for the video clock controller on Qualcomm Technologies, Inc
+	  Shima (SM7350) devices.
+
 
 endif
