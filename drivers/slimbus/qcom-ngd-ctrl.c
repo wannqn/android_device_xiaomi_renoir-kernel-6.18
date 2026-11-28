@@ -1249,8 +1249,12 @@ static int qcom_slim_ngd_enable_stream(struct slim_stream_runtime *rt)
 		if (txn.msg->num_bytes == 0) {
 			int exp = 0, coef = 0;
 
-			wbuf[txn.msg->num_bytes++] = sdev->laddr;
-			SLIM_DBG(dev, "%s: wbuf[0] = 0x%x\n", __func__, sdev->laddr);
+			wbuf[txn.msg->num_bytes++] =
+					(u8)(port->ch.data_fmt << 5) |
+					(sdev->laddr & 0x1f);
+			SLIM_DBG(dev, "%s: wbuf[0] = 0x%x (laddr=0x%x, data_fmt=%d)\n",
+				 __func__, wbuf[txn.msg->num_bytes - 1],
+				 sdev->laddr, port->ch.data_fmt);
 			wbuf[txn.msg->num_bytes] = rt->bps >> 2 |
 						   (port->ch.aux_fmt << 6);
 

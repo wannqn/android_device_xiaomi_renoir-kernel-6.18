@@ -2052,3 +2052,18 @@ done:
 	return ret;
 }
 EXPORT_SYMBOL(mhi_get_soc_info);
+
+void mhi_uevent_notify(struct mhi_controller *mhi_cntrl, enum mhi_ee_type ee)
+{
+	char *envp[2] = { NULL, NULL };
+
+	if (!mhi_cntrl || !mhi_cntrl->mhi_dev)
+		return;
+
+	if (ee == MHI_EE_RDDM)
+		envp[0] = "MHI_EE=RDDM";
+	else
+		return;
+
+	kobject_uevent_env(&mhi_cntrl->mhi_dev->dev.kobj, KOBJ_CHANGE, envp);
+}
