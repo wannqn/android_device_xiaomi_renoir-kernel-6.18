@@ -249,11 +249,13 @@ static inline int __msm_dma_map_sg(struct device *dev, struct scatterlist *sg,
 
 			kref_get(&iommu_map->ref);
 
-			if ((attrs & DMA_ATTR_SKIP_CPU_SYNC) == 0)
+			if ((attrs & DMA_ATTR_SKIP_CPU_SYNC) == 0 &&
+			    !(attrs & DMA_ATTR_FORCE_COHERENT))
 				dma_sync_sg_for_device(dev, iommu_map->sgl,
 					iommu_map->nents, iommu_map->dir);
 
-			if (dev_is_dma_coherent(dev))
+			if (dev_is_dma_coherent(dev) ||
+			    (attrs & DMA_ATTR_FORCE_COHERENT))
 				/*
 				 * Ensure all outstanding changes for coherent
 				 * buffers are applied to the cache before any

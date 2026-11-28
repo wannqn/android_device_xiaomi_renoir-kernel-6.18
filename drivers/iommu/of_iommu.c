@@ -275,6 +275,11 @@ void of_iommu_get_resv_regions(struct device *dev, struct list_head *list)
 					int na = of_n_addr_cells(np);
 					int ns = of_n_size_cells(np);
 
+					if (ns == 0) {
+						na = of_n_addr_cells(it.node);
+						ns = of_n_size_cells(it.node);
+					}
+
 					iova = of_read_number(maps, na);
 					length = of_read_number(maps + na, ns);
 					next = maps + na + ns;

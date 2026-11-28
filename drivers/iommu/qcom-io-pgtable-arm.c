@@ -1426,7 +1426,8 @@ arm_64_lpae_alloc_pgtable_s1(struct io_pgtable_cfg *cfg, void *cookie)
 
 	/* TCR */
 	if (cfg->coherent_walk) {
-		tcr->sh = ARM_LPAE_TCR_SH_IS;
+		tcr->sh = (cfg->quirks & IO_PGTABLE_QUIRK_QCOM_OSH_FOR_IOMMU_CACHE) ?
+			ARM_LPAE_TCR_SH_OS : ARM_LPAE_TCR_SH_IS;
 		if (cfg->quirks & IO_PGTABLE_QUIRK_QCOM_TCR_IRGN_NC)
 			tcr->irgn = ARM_LPAE_TCR_RGN_NC;
 		else

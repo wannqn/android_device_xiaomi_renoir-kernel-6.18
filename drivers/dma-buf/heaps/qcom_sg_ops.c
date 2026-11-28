@@ -30,10 +30,27 @@
 #include <linux/of.h>
 #include <linux/dma-map-ops.h>
 #include <linux/qcom_dma_heap.h>
+#include <linux/qcom-dma-mapping.h>
 #include <linux/msm_dma_iommu_mapping.h>
 #include <linux/qti-smmu-proxy-callbacks.h>
+#include <asm/barrier.h>
 
 #include "qcom_sg_ops.h"
+
+static bool dev_is_dma_coherent_hint_cached(struct device *dev)
+{
+	struct device_node *node = dev ? of_node_get(dev->of_node) : NULL;
+
+	while (node) {
+		if (of_property_read_bool(node, "dma-coherent-hint-cached")) {
+			of_node_put(node);
+			return true;
+		}
+		node = of_get_next_parent(node);
+	}
+	of_node_put(node);
+	return false;
+}
 
 int proxy_invalid_map(struct device *dev, struct sg_table *table,
 		      struct dma_buf *dmabuf)
@@ -153,6 +170,8 @@ struct sg_table *qcom_sg_map_dma_buf(struct dma_buf_attachment *attachment,
 	mem_buf_vmperm_pin(vmperm);
 	if (buffer->uncached || !mem_buf_vmperm_can_cmo(vmperm))
 		attrs |= DMA_ATTR_SKIP_CPU_SYNC;
+	else if (dev_is_dma_coherent_hint_cached(attachment->dev))
+		attrs |= DMA_ATTR_FORCE_COHERENT;
 
 	if (attrs & DMA_ATTR_DELAYED_UNMAP) {
 		ret = msm_dma_map_sgtable(attachment->dev, table, direction,
@@ -170,6 +189,9 @@ struct sg_table *qcom_sg_map_dma_buf(struct dma_buf_attachment *attachment,
 	}
 
 	a->mapped = true;
+	a->io_coherent = !buffer->uncached &&
+		((attrs & (DMA_ATTR_FORCE_COHERENT | DMA_ATTR_SKIP_CPU_SYNC)) != 0 ||
+		 dev_is_dma_coherent(attachment->dev));
 	mutex_unlock(&buffer->lock);
 	return table;
 
@@ -204,6 +226,8 @@ void qcom_sg_unmap_dma_buf(struct dma_buf_attachment *attachment,
 
 	if (buffer->uncached || !mem_buf_vmperm_can_cmo(vmperm))
 		attrs |= DMA_ATTR_SKIP_CPU_SYNC;
+	else if (dev_is_dma_coherent_hint_cached(attachment->dev))
+		attrs |= DMA_ATTR_FORCE_COHERENT;
 
 	a->mapped = false;
 
@@ -241,6 +265,10 @@ int qcom_sg_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
 	list_for_each_entry(a, &buffer->attachments, list) {
 		if (!a->mapped)
 			continue;
+		if (a->io_coherent || dev_is_dma_coherent_hint_cached(a->dev)) {
+			dmb(ish);
+			continue;
+		}
 		dma_sync_sgtable_for_cpu(a->dev, a->table, direction);
 	}
 
@@ -273,6 +301,10 @@ int qcom_sg_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
 	list_for_each_entry(a, &buffer->attachments, list) {
 		if (!a->mapped)
 			continue;
+		if (a->io_coherent || dev_is_dma_coherent_hint_cached(a->dev)) {
+			dmb(ish);
+			continue;
+		}
 		dma_sync_sgtable_for_device(a->dev, a->table, direction);
 	}
 	mutex_unlock(&buffer->lock);
@@ -366,6 +398,10 @@ int qcom_sg_dma_buf_begin_cpu_access_partial(struct dma_buf *dmabuf,
 	list_for_each_entry(a, &buffer->attachments, list) {
 		if (!a->mapped)
 			continue;
+		if (a->io_coherent || dev_is_dma_coherent_hint_cached(a->dev)) {
+			dmb(ish);
+			continue;
+		}
 
 		ret = sgl_sync_range(a->dev, a->table->sgl, a->table->orig_nents,
 				     offset, len, dir, true);
@@ -402,6 +438,10 @@ int qcom_sg_dma_buf_end_cpu_access_partial(struct dma_buf *dmabuf,
 	list_for_each_entry(a, &buffer->attachments, list) {
 		if (!a->mapped)
 			continue;
+		if (a->io_coherent || dev_is_dma_coherent_hint_cached(a->dev)) {
+			dmb(ish);
+			continue;
+		}
 
 		ret = sgl_sync_range(a->dev, a->table->sgl, a->table->orig_nents,
 				     offset, len, direction, false);

@@ -39,6 +39,7 @@ struct dma_heap_attachment {
 	struct sg_table *table;
 	struct list_head list;
 	bool mapped;
+	bool io_coherent;
 };
 
 void qcom_sg_buffer_init(struct qcom_sg_buffer *buffer);
