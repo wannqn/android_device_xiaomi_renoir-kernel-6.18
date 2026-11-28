@@ -1118,6 +1118,21 @@ static struct llcc_slice_config lahaina_data[] =  {
 	{LLCC_CPUHWT,   5, 512, 1, 1, 0xFFF, 0x0, 0, 0, 0, 0, 1, 0},
 };
 
+static struct llcc_slice_config shima_data[] = {
+	{LLCC_CPUSS,    1, 1536, 1, 1, 0xFFF, 0x0, 0, 0, 0, 1, 1, 0},
+	{LLCC_MDMHPGRW, 7,  512, 3, 0, 0xFFF, 0x0, 0, 0, 0, 1, 0, 0},
+	{LLCC_CMPT,    10, 1536, 1, 1, 0xFFF, 0x0, 0, 0, 0, 1, 0, 0},
+	{LLCC_GPUHTW,  11,  256, 1, 1, 0xFFF, 0x0, 0, 0, 0, 1, 0, 0},
+	{LLCC_GPU,     12, 1024, 1, 1, 0xFFF, 0x0, 0, 0, 0, 1, 0, 1},
+	{LLCC_MMUHWT,  13,  256, 1, 1, 0xFFF, 0x0, 0, 0, 0, 0, 1, 0},
+	{LLCC_DISP,    16, 1536, 2, 1, 0xFFF, 0x0, 0, 0, 0, 1, 0, 0},
+	{LLCC_MDMPNG,  21, 1536, 0, 1, 0xFFF, 0x0, 0, 0, 0, 1, 0, 0},
+	{LLCC_MODPE,   29,  128, 1, 1, 0xFFF, 0x0, 0, 0, 0, 1, 0, 0},
+	{LLCC_WRCACHE, 31,  256, 1, 1, 0xFFF, 0x0, 0, 0, 0, 0, 1, 0},
+	{LLCC_CPUSS1,   3,  512, 1, 1, 0xFFF, 0x0, 0, 0, 0, 1, 0, 0},
+	{LLCC_CPUHWT,   5,  512, 1, 1, 0xFFF, 0x0, 0, 0, 0, 0, 1, 0},
+};
+
 static const struct llcc_slice_config vienna_data[] = {
 	{LLCC_MMUHWT,           18,  32, 3, 1, 3, 0, 0, 0,
 								0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -1639,6 +1654,16 @@ static const struct qcom_llcc_config lahaina_cfg[] = {
 	},
 };
 
+static const struct qcom_llcc_config shima_cfg[] = {
+	{
+		.sct_data       = shima_data,
+		.size           = ARRAY_SIZE(shima_data),
+		.need_llcc_cfg  = true,
+		.reg_offset = llcc_v1_reg_offset,
+		.edac_reg_offset = &llcc_v1_edac_reg_offset,
+	},
+};
+
 static const struct qcom_llcc_config vienna_cfg[] = {
 	{
 		.sct_data       = vienna_data,
@@ -1796,6 +1821,11 @@ static const struct qcom_sct_config yupik_cfgs = {
 static const struct qcom_sct_config lahaina_cfgs = {
 	.llcc_config    = lahaina_cfg,
 	.num_config = ARRAY_SIZE(lahaina_cfg),
+};
+
+static const struct qcom_sct_config shima_cfgs = {
+	.llcc_config    = shima_cfg,
+	.num_config = ARRAY_SIZE(shima_cfg),
 };
 
 static const struct qcom_sct_config vienna_cfgs = {
@@ -3293,6 +3323,7 @@ static const struct of_device_id qcom_llcc_of_match[] = {
 	{ .compatible = "qcom,waipio-llcc", .data = &waipio_cfgs },
 	{ .compatible = "qcom,yupik-llcc", .data = &yupik_cfgs},
 	{ .compatible = "qcom,lahaina-llcc", .data = &lahaina_cfgs},
+	{ .compatible = "qcom,shima-llcc", .data = &shima_cfgs},
 	{ .compatible = "qcom,vienna-llcc", .data = &vienna_cfgs },
 	{ .compatible = "qcom,alor-llcc", .data = &alor_cfgs },
 	{ .compatible = "qcom,shikra-llcc", .data = &shikra_cfgs },

@@ -731,6 +731,7 @@ static const struct soc_id soc_id[] = {
 	{ qcom_board_id(PIKACHUPS) },
 	{ qcom_board_id(SM7315) },
 	{ qcom_board_id(SM7325) },
+	{ qcom_board_id(SM7350) },
 	{ qcom_board_id(SHIKRA) },
 	{ qcom_board_id(BOURTZI) },
 	{ qcom_board_id(BOURTZIP) },
