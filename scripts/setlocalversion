@@ -209,6 +209,5 @@ elif [ "${LOCALVERSION+set}" != "set" ]; then
 	scm_version="$(scm_version --short)"
 fi
 
-# redwood: release the kernel as Suvkernel, like the 5.4 builds, instead of
-# Kleaf's -android16-6-maybe-dirty plus the lahaina -4k
-echo "${KERNELVERSION}-Suvkernel"
+# renoir: release the kernel as Tempest
+echo "${KERNELVERSION}-Tempest"
