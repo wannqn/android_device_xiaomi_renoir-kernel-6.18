@@ -6149,8 +6149,8 @@ static int nlmsg_sock_has_extended_perms(struct sock *sk, u32 perms, u16 nlmsg_t
 }
 
 /*
- * redwood: a vendor policy written for kernels before 6.13 only grants
- * nlmsg_read/nlmsg_write. With redwood.nlmsg_legacy, a netlink message the
+ * renoir: a vendor policy written for kernels before 6.13 only grants
+ * nlmsg_read/nlmsg_write. With renoir.nlmsg_legacy, a netlink message the
  * per-type nlmsg check refuses still passes if the old mapping allows it, so
  * such a vendor runs on 6.18 before its policy learns the xperm rules.
  */
@@ -6161,7 +6161,7 @@ static int __init nlmsg_legacy_setup(char *s)
 	nlmsg_legacy_fallback = true;
 	return 1;
 }
-__setup("redwood.nlmsg_legacy", nlmsg_legacy_setup);
+__setup("renoir.nlmsg_legacy", nlmsg_legacy_setup);
 
 static int selinux_netlink_send(struct sock *sk, struct sk_buff *skb)
 {

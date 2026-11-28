@@ -90,8 +90,8 @@ endif
 
 source "drivers/gpu/trace/Kconfig"
 
-config REDWOOD_SPLASHCON
-	bool "Kernel log on the bootloader's splash framebuffer (redwood bring-up)"
+config RENOIR_SPLASHCON
+	bool "Kernel log on the bootloader's splash framebuffer (renoir bring-up)"
 	depends on ARCH_QCOM && FONT_SUPPORT && FONT_8x16
 	help
 	  Draw the kernel log into the framebuffer the bootloader left on

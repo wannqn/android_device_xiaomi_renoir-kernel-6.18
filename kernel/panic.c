@@ -56,7 +56,7 @@ static unsigned int __read_mostly sysctl_oops_all_cpu_backtrace;
 int panic_on_oops = IS_ENABLED(CONFIG_PANIC_ON_OOPS);
 
 /*
- * redwood bring-up: with redwood.oops_continue on the command line an oops
+ * renoir bring-up: with renoir.oops_continue on the command line an oops
  * only kills the task that hit it, whatever userspace writes to
  * kernel.panic_on_oops, so a logger can still save the whole report.
  */
@@ -68,7 +68,7 @@ static int __init oops_continue_setup(char *s)
 	panic_on_oops = 0;
 	return 1;
 }
-__setup("redwood.oops_continue", oops_continue_setup);
+__setup("renoir.oops_continue", oops_continue_setup);
 
 static int panic_on_oops_handler(const struct ctl_table *table, int write,
 				 void *buffer, size_t *lenp, loff_t *ppos)
