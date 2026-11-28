@@ -554,6 +554,17 @@ config INTERCONNECT_QCOM_YUPIK
 	  aggreagates the cosumer bandwidth requests to satisfy constraints
 	  placed on Network-on-Chip performance states.
 
+config INTERCONNECT_QCOM_SHIMA
+	tristate "SHIMA interconnect driver"
+	depends on INTERCONNECT_QCOM
+	depends on OF
+	select INTERCONNECT_QCOM_BCM_VOTER
+	select INTERCONNECT_QCOM_RPMH
+	select INTERCONNECT_QCOM_QOS
+	help
+	  This is a driver for the Qualcomm Technologies, Inc. Network-on-Chip
+	  on shima-based (SM7350) platforms.
+
 config INTERCONNECT_QCOM_BENGAL
 	tristate "BENGAL interconnect driver"
 	depends on INTERCONNECT_QCOM
