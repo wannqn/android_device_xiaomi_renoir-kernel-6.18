@@ -47,15 +47,15 @@ static int lz4hc_create(struct zcomp_params *params, struct zcomp_ctx *ctx)
 
 	ctx->context = zctx;
 	if (params->dict_sz == 0) {
-		zctx->mem = vmalloc(LZ4HC_MEM_COMPRESS);
+		zctx->mem = vmalloc(lz4hc_mem_compress(params->level));
 		if (!zctx->mem)
 			goto error;
 	} else {
-		zctx->dstrm = kzalloc(sizeof(*zctx->dstrm), GFP_KERNEL);
+		zctx->dstrm = kzalloc(LZ4_STREAMDECODESIZE, GFP_KERNEL);
 		if (!zctx->dstrm)
 			goto error;
 
-		zctx->cstrm = kzalloc(sizeof(*zctx->cstrm), GFP_KERNEL);
+		zctx->cstrm = kzalloc(lz4hc_mem_compress(params->level), GFP_KERNEL);
 		if (!zctx->cstrm)
 			goto error;
 	}
