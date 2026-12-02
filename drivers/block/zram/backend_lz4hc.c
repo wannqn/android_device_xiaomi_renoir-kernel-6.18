@@ -18,8 +18,19 @@ static void lz4hc_release_params(struct zcomp_params *params)
 
 static int lz4hc_setup_params(struct zcomp_params *params)
 {
-	if (params->level == ZCOMP_PARAM_NOT_SET)
+	if (params->level == ZCOMP_PARAM_NOT_SET) {
 		params->level = LZ4HC_DEFAULT_CLEVEL;
+	} else if (params->level >= LZ4HC_OPT_MIN_CLEVEL) {
+		/*
+		 * These levels select LZ4's optimal parser, which on a page
+		 * compresses 2-5 times slower than level 9 for well under
+		 * 1% smaller output.  It suits data compressed once and
+		 * read many times, not swap.
+		 */
+		pr_warn("zram: lz4hc: level %d compresses as level %d\n",
+			params->level, LZ4HC_OPT_MIN_CLEVEL - 1);
+		params->level = LZ4HC_OPT_MIN_CLEVEL - 1;
+	}
 
 	return 0;
 }

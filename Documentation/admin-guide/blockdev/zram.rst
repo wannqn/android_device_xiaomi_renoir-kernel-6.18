@@ -124,6 +124,10 @@ better the compression ratio, it even can take negatives values for some
 algorithms), for other algorithms `level` is acceleration level (the higher
 the value the lower the compression ratio).
 
+lz4hc compresses levels above 9 as level 9, and logs it: its higher levels
+select LZ4's optimal parser, which on page-sized input is several times
+slower for well under 1% smaller output.
+
 4) Set Disksize
 ===============
 
