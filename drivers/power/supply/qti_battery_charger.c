@@ -1359,6 +1359,9 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 	if (val < 0 || val >= bcdev->num_thermal_levels)
 		return -EINVAL;
 
+	if (val == bcdev->curr_thermal_level)
+		return 0;
+
 	/*
 	 * Xiaomi's charger firmware takes the thermal level itself in
 	 * BATT_CHG_CTRL_LIM and looks the current up in its own table, as the
@@ -2814,7 +2817,7 @@ battery_chg_get_max_charge_cntl_limit(struct thermal_cooling_device *tcd,
 {
 	struct battery_chg_dev *bcdev = tcd->devdata;
 
-	*state = bcdev->num_thermal_levels;
+	*state = bcdev->num_thermal_levels ? bcdev->num_thermal_levels - 1 : 0;
 
 	return 0;
 }
