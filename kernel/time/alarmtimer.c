@@ -206,6 +206,9 @@ ktime_t alarm_expires_remaining(const struct alarm *alarm)
 EXPORT_SYMBOL_GPL(alarm_expires_remaining);
 
 #ifdef CONFIG_RTC_CLASS
+static bool alarm_short_hold __read_mostly = true;
+module_param_named(short_hold, alarm_short_hold, bool, 0644);
+
 /**
  * alarmtimer_suspend - Suspend time callback
  * @dev: unused
@@ -255,7 +258,14 @@ static int alarmtimer_suspend(struct device *dev)
 		return 0;
 
 	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
-		pm_wakeup_event(dev, 2 * MSEC_PER_SEC);
+		unsigned int hold = 2 * MSEC_PER_SEC;
+
+		if (READ_ONCE(alarm_short_hold)) {
+			s64 ahead = ktime_to_ms(min);
+
+			hold = (ahead > 0 ? ahead : 0) + 5;
+		}
+		pm_wakeup_event(dev, hold);
 		return -EBUSY;
 	}
 
