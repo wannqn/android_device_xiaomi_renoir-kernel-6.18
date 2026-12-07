@@ -29,12 +29,12 @@
 #include <linux/usb/audio-v3.h>
 #include <linux/ipc_logging.h>
 
-#include "sound/usb/usbaudio.h"
-#include "sound/usb/card.h"
-#include "sound/usb/endpoint.h"
-#include "sound/usb/helper.h"
-#include "sound/usb/pcm.h"
-#include "sound/usb/power.h"
+#include "usbaudio.h"
+#include "card.h"
+#include "endpoint.h"
+#include "helper.h"
+#include "pcm.h"
+#include "power.h"
 #include "usb_audio_qmi_v01.h"
 #include <linux/usb/dwc3-msm.h>
 
@@ -701,6 +701,7 @@ static int prepare_qmi_response(struct snd_usb_substream *subs,
 	tr_data_pa = page_to_phys(pg);
 	resp->xhci_mem_info.tr_data.pa = sg_dma_address(sgt->sgl);
 	sg_free_table(sgt);
+	kfree(sgt);
 
 	if (subs->sync_endpoint) {
 		ep = usb_pipe_endpoint(subs->dev, subs->sync_endpoint->pipe);
@@ -731,6 +732,7 @@ static int prepare_qmi_response(struct snd_usb_substream *subs,
 		tr_sync_pa = page_to_phys(pg);
 		resp->xhci_mem_info.tr_sync.pa = sg_dma_address(sgt->sgl);
 		sg_free_table(sgt);
+		kfree(sgt);
 	}
 
 skip_sync_ep:
@@ -764,6 +766,7 @@ skip_sync_ep:
 	xhci_pa = page_to_phys(sg_page(sgt->sgl));
 	resp->xhci_mem_info.evt_ring.pa = sg_dma_address(sgt->sgl);
 	sg_free_table(sgt);
+	kfree(sgt);
 	if (!xhci_pa) {
 		dev_err(uaudio_qdev->dev,
 			"failed to get sec event ring address\n");
@@ -843,13 +846,17 @@ skip_sync:
 		goto unmap_sync;
 	}
 
-	dma_get_sgtable(subs->dev->bus->sysdev, &xfer_buf_sgt, xfer_buf, xfer_buf_pa,
-			len);
+	ret = dma_get_sgtable(subs->dev->bus->sysdev, &xfer_buf_sgt, xfer_buf,
+			      xfer_buf_pa, len);
+	if (ret < 0)
+		goto free_xfer_buf;
+
 	va = uaudio_iommu_map(MEM_XFER_BUF, dma_coherent, xfer_buf_pa, len,
 			&xfer_buf_sgt);
 	if (!va) {
+		sg_free_table(&xfer_buf_sgt);
 		ret = -ENOMEM;
-		goto unmap_sync;
+		goto free_xfer_buf;
 	}
 
 	resp->xhci_mem_info.xfer_buff.pa = xfer_buf_pa;
@@ -866,13 +873,13 @@ skip_sync:
 
 	if (!chip) {
 		ret = -ENODEV;
-		goto unmap_sync;
+		goto unmap_xfer_buf;
 	}
 
 	if (atomic_read(&uadev[card_num].in_use) == 1) {
 		ret = initialize_uadev_if_in_use(card_num, subs, chip);
 		if (ret < 0)
-			goto unmap_sync;
+			goto unmap_xfer_buf;
 	}
 
 	uadev[card_num].card_num = card_num;
@@ -903,9 +910,13 @@ skip_sync:
 
 	return 0;
 
-unmap_sync:
+unmap_xfer_buf:
+	uaudio_iommu_unmap(MEM_XFER_BUF, va, len, PAGE_SIZE);
+free_xfer_buf:
 	usb_free_coherent(subs->dev, len, xfer_buf, xfer_buf_pa);
-	uaudio_iommu_unmap(MEM_XFER_RING, tr_sync_va, PAGE_SIZE, PAGE_SIZE);
+unmap_sync:
+	if (tr_sync_va)
+		uaudio_iommu_unmap(MEM_XFER_RING, tr_sync_va, PAGE_SIZE, PAGE_SIZE);
 unmap_data:
 	uaudio_iommu_unmap(MEM_XFER_RING, tr_data_va, PAGE_SIZE, PAGE_SIZE);
 unmap_er:
@@ -1153,12 +1164,15 @@ static int uaudio_sb_notifier(struct usb_interface *intf,
 		return 0;
 
 	chip = usb_get_intfdata(intf);
+	if (!chip || !chip->card)
+		return 0;
 
 	mutex_lock(&chip->mutex);
 
 	dev = &uadev[chip->card->number];
 
-	if (evt->type == XHCI_SIDEBAND_XFER_RING_FREE) {
+	if (evt->type == XHCI_SIDEBAND_XFER_RING_FREE && evt->evt_data &&
+	    dev->info) {
 		unsigned int *ep = (unsigned int *) evt->evt_data;
 		unsigned int ep_addr = uaudio_ep_index_to_address(*ep);
 
@@ -1396,6 +1410,7 @@ static int enable_audio_stream(struct snd_usb_substream *subs,
 	if (atomic_read(&chip->shutdown)) {
 		uaudio_err("chip already shutdown\n");
 		ret = -ENODEV;
+		goto detach_ep;
 	} else {
 		ret = snd_usb_lock_shutdown(chip);
 		if (ret < 0)
@@ -1490,10 +1505,12 @@ static int check_valid_request(struct qmi_uaudio_stream_req_msg_v01 *req_msg,
 		return -ENODEV;
 	}
 
-	if (req_msg->enable && (*info_idx < 0)) {
-		uaudio_err("interface# %d already in use card# %d\n",
-			subs->cur_audiofmt ? subs->cur_audiofmt->iface : -1, pcm_card_num);
-		return -EBUSY;
+	if (*info_idx < 0) {
+		uaudio_err("interface# %d %s card# %d\n",
+			subs->cur_audiofmt ? subs->cur_audiofmt->iface : -1,
+			req_msg->enable ? "already in use" : "not in use",
+			pcm_card_num);
+		return req_msg->enable ? -EBUSY : -ENODEV;
 	}
 
 	return 0;
@@ -1535,12 +1552,12 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 	pcm_dev_num = (req_msg->usb_token & SND_PCM_DEV_NUM_MASK) >> 8;
 	pcm_card_num = (req_msg->usb_token & SND_PCM_CARD_NUM_MASK) >> 16;
 
-	subs = find_substream(pcm_card_num, pcm_dev_num, direction);
-	chip = uadev[pcm_card_num].chip;
-
 	ret = check_valid_request(req_msg, &info_idx);
 	if (ret)
 		goto response;
+
+	subs = find_substream(pcm_card_num, pcm_dev_num, direction);
+	chip = uadev[pcm_card_num].chip;
 
 	if (req_msg->service_interval_valid) {
 		ret = get_data_interval_from_si(subs,
@@ -1566,11 +1583,14 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 				map_pcm_format(req_msg->audio_format),
 				req_msg->number_of_ch, req_msg->bit_rate,
 				datainterval);
-		if (!ret)
+		if (!ret) {
 			ret = prepare_qmi_response(subs, req_msg, &resp,
 					info_idx);
-		else
+			if (ret)
+				disable_audio_stream(subs);
+		} else {
 			uaudio_dbg("enable_audio_stream failed %d\n", ret);
+		}
 
 		if (ret) {
 			mutex_lock(&chip->mutex);
@@ -1611,7 +1631,8 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 	}
 
 response:
-	if (!req_msg->enable && ret != -EINVAL && ret != -ENODEV) {
+	if (!req_msg->enable && chip && ret != -EINVAL && ret != -ENODEV &&
+	    ret != -EFAULT) {
 		mutex_lock(&chip->mutex);
 		if (info_idx >= 0 && uadev[pcm_card_num].info) {
 			info = &uadev[pcm_card_num].info[info_idx];
@@ -1831,10 +1852,12 @@ static int uaudio_qmi_plat_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 
-	uaudio_qdev->domain = iommu_domain_alloc(pdev->dev.bus);
-	if (!uaudio_qdev->domain) {
-		dev_err(&pdev->dev, "failed to allocate iommu domain\n");
-		return -ENODEV;
+	uaudio_qdev->domain = iommu_paging_domain_alloc(&pdev->dev);
+	if (IS_ERR(uaudio_qdev->domain)) {
+		ret = PTR_ERR(uaudio_qdev->domain);
+		uaudio_qdev->domain = NULL;
+		dev_err(&pdev->dev, "failed to allocate iommu domain: %d\n", ret);
+		return ret;
 	}
 
 	/* attach to external processor iommu */
@@ -1944,6 +1967,9 @@ free_svc:
 static void uaudio_qmi_svc_exit(void)
 {
 	struct uaudio_qmi_svc *svc = uaudio_svc;
+
+	if (!svc)
+		return;
 
 	qmi_handle_release(svc->uaudio_svc_hdl);
 	kfree(svc->uaudio_svc_hdl);

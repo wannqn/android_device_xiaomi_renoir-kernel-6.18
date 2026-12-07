@@ -763,5 +763,10 @@ config SLG4DC_SIGNAL_IC
 
 	  Say Y if you want to enable SLG4DC driver.
 
+config MMHARDWARE_OTHER_DETECTION
+	tristate "Xiaomi mmhardware others sysfs detection"
+	help
+	  Exposes /sys/others/{haptic1,haptic2,audioswitch} nodes used by
+	  Xiaomi vendor libmmhardware.so hardware detection.
 
 endmenu

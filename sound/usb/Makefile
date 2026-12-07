@@ -40,5 +40,5 @@ obj-$(CONFIG_SND_USB_LINE6)	+= line6/
 
 # Qualcomm (from 6.12 soc-repo)
 ccflags-y += -I$(src)
-obj-$(CONFIG_SND_USB_AUDIO_QMI) += snd-usb-audio-qmi.o
+obj-$(CONFIG_QCOM_SND_USB_AUDIO_QMI) += snd-usb-audio-qmi.o
 snd-usb-audio-qmi-objs += usb_audio_qmi_svc.o usb_audio_qmi_v01.o

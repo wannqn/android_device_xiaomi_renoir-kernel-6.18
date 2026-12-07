@@ -204,6 +204,17 @@ config SND_USB_AUDIO_QMI
 	  To compile this driver as a module, choose M here: the module
 	  will be called snd-usb-audio-qmi.
 
+config QCOM_SND_USB_AUDIO_QMI
+	tristate "Qualcomm downstream USB Audio QMI offload service driver"
+	depends on QCOM_QMI_HELPERS && SND_USB_AUDIO
+	depends on USB_XHCI_HCD && USB_XHCI_SIDEBAND && USB_DWC3_MSM
+	help
+	  Qualcomm platform USB Audio QMI offload service driver binding to
+	  qcom,usb-audio-qmi-dev (separate from upstream sound/usb/qcom).
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called snd-usb-audio-qmi.
+
 source "sound/usb/line6/Kconfig"
 
 endif	# SND_USB
