@@ -404,7 +404,11 @@ static int qcom_dload_probe(struct platform_device *pdev)
 	struct qcom_dload *poweroff;
 	int ret, temp;
 
-	if (IS_ENABLED(CONFIG_QCOM_MINIDUMP) && !msm_minidump_enabled())
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+
+	if (enable_dump && IS_ENABLED(CONFIG_QCOM_MINIDUMP) &&
+	    !msm_minidump_enabled())
 		return -EPROBE_DEFER;
 
 	poweroff = devm_kzalloc(&pdev->dev, sizeof(*poweroff), GFP_KERNEL);

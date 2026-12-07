@@ -312,6 +312,144 @@ static ssize_t wireless_chip_fw_show(const struct class *c,
 static CLASS_ATTR_RW(wireless_chip_fw);
 #endif
 
+static const struct {
+	u32 adap_type;
+	enum xm_quick_charge_type adap_cap;
+} xm_adapter_cap[] = {
+	{ POWER_SUPPLY_USB_TYPE_SDP, QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_DCP, QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_CDP, QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_ACA, QUICK_CHARGE_NORMAL },
+	{ QTI_POWER_SUPPLY_USB_TYPE_USB_FLOAT, QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_PD, QUICK_CHARGE_FAST },
+	{ QTI_POWER_SUPPLY_USB_TYPE_HVDCP, QUICK_CHARGE_FAST },
+	{ QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3, QUICK_CHARGE_FAST },
+	{ QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3_CLASSB, QUICK_CHARGE_FLASH },
+	{ QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3P5, QUICK_CHARGE_FLASH },
+};
+
+static int xm_get_quick_charge_type(struct battery_chg_dev *bcdev)
+{
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	u32 real_charger_type = 0, apdo_max = 0;
+	int batt_health, pd_verified = 0;
+	int i, rc;
+#if defined(CONFIG_MI_WIRELESS)
+	u32 tx_adapter = 0;
+#endif
+
+	rc = read_property_id(bcdev, pst, BATT_HEALTH);
+	if (rc < 0)
+		return rc;
+	batt_health = pst->prop[BATT_HEALTH];
+
+	pst = &bcdev->psy_list[PSY_TYPE_USB];
+	rc = read_property_id(bcdev, pst, USB_REAL_TYPE);
+	if (rc < 0)
+		return rc;
+	real_charger_type = pst->prop[USB_REAL_TYPE];
+
+	pst = &bcdev->psy_list[PSY_TYPE_XM];
+	if (!read_property_id(bcdev, pst, XM_PROP_PD_VERIFED))
+		pd_verified = pst->prop[XM_PROP_PD_VERIFED];
+
+	if (!read_property_id(bcdev, pst, XM_PROP_APDO_MAX))
+		apdo_max = pst->prop[XM_PROP_APDO_MAX];
+
+#if defined(CONFIG_MI_WIRELESS)
+	if (!read_property_id(bcdev, pst, XM_PROP_TX_ADAPTER))
+		tx_adapter = pst->prop[XM_PROP_TX_ADAPTER];
+#endif
+
+	if (batt_health == POWER_SUPPLY_HEALTH_COLD ||
+	    batt_health == POWER_SUPPLY_HEALTH_WARM ||
+	    batt_health == POWER_SUPPLY_HEALTH_OVERHEAT ||
+	    batt_health == POWER_SUPPLY_HEALTH_OVERVOLTAGE)
+		return QUICK_CHARGE_NORMAL;
+
+	if (real_charger_type == POWER_SUPPLY_USB_TYPE_PD_PPS &&
+	    pd_verified == 1) {
+		if (apdo_max >= 50)
+			return QUICK_CHARGE_SUPER;
+		return QUICK_CHARGE_TURBE;
+	} else if (real_charger_type == POWER_SUPPLY_USB_TYPE_PD_PPS) {
+		return QUICK_CHARGE_FAST;
+	}
+
+#if defined(CONFIG_MI_WIRELESS)
+	switch (tx_adapter) {
+	case ADAPTER_NONE:
+		break;
+	case ADAPTER_XIAOMI_QC3_20W:
+	case ADAPTER_XIAOMI_PD_20W:
+	case ADAPTER_XIAOMI_CAR_20W:
+	case ADAPTER_XIAOMI_PD_30W:
+	case ADAPTER_VOICE_BOX_30W:
+		return QUICK_CHARGE_TURBE;
+	case ADAPTER_XIAOMI_PD_50W:
+	case ADAPTER_XIAOMI_PD_60W:
+	case ADAPTER_XIAOMI_PD_100W:
+		return QUICK_CHARGE_SUPER;
+	default:
+		return QUICK_CHARGE_NORMAL;
+	}
+#endif
+
+	for (i = 0; i < ARRAY_SIZE(xm_adapter_cap); i++) {
+		if (real_charger_type == xm_adapter_cap[i].adap_type)
+			return xm_adapter_cap[i].adap_cap;
+	}
+
+	return QUICK_CHARGE_NORMAL;
+}
+
+static ssize_t quick_charge_type_show(const struct class *c,
+				      const struct class_attribute *attr,
+				      char *buf)
+{
+	struct battery_chg_dev *bcdev =
+		container_of(c, struct battery_chg_dev, battery_class);
+	int rc;
+
+	rc = xm_get_quick_charge_type(bcdev);
+	if (rc < 0)
+		return rc;
+
+	return sysfs_emit(buf, "%d\n", rc);
+}
+static CLASS_ATTR_RO(quick_charge_type);
+
+static ssize_t usb_quick_charge_type_show(struct device *dev,
+					  struct device_attribute *attr,
+					  char *buf)
+{
+	struct power_supply *psy = dev_get_drvdata(dev);
+	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
+	int rc;
+
+	rc = xm_get_quick_charge_type(bcdev);
+	if (rc < 0)
+		return rc;
+
+	return sysfs_emit(buf, "%d\n", rc);
+}
+static struct device_attribute dev_attr_usb_quick_charge_type =
+	__ATTR(quick_charge_type, 0444, usb_quick_charge_type_show, NULL);
+
+static struct attribute *xiaomi_usb_psy_attrs[] = {
+	&dev_attr_usb_quick_charge_type.attr,
+	NULL,
+};
+
+static const struct attribute_group xiaomi_usb_psy_group = {
+	.attrs = xiaomi_usb_psy_attrs,
+};
+
+const struct attribute_group *xiaomi_usb_psy_groups[] = {
+	&xiaomi_usb_psy_group,
+	NULL,
+};
+
 static ssize_t real_type_show(const struct class *c, const struct class_attribute *attr,
 			      char *buf)
 {
@@ -411,7 +549,7 @@ static ssize_t verify_digest_show(const struct class *c, const struct class_attr
 	}
 	len = strlen(buf);
 	buf[len] = '\0';
-	pr_err("verify_digest_show :%s \n", buf);
+	pr_debug("verify_digest_show :%s \n", buf);
 	return strlen(buf) + 1;
 }
 static CLASS_ATTR_RW(verify_digest);
@@ -564,7 +702,7 @@ static ssize_t authentic_show(const struct class *c, const struct class_attribut
 	if (rc < 0)
 		return rc;
 
-	pr_err("authentic_show: %d\n", pst->prop[XM_PROP_AUTHENTIC]);
+	pr_debug("authentic_show: %d\n", pst->prop[XM_PROP_AUTHENTIC]);
 	return sysfs_emit(buf, "%u\n", pst->prop[XM_PROP_AUTHENTIC]);
 }
 static CLASS_ATTR_RW(authentic);
@@ -1347,8 +1485,8 @@ static ssize_t bt_transfer_start_show(const struct class *c,
 	rc = read_property_id(bcdev, pst, XM_PROP_BT_TRANSFER_START);
 	if (rc < 0)
 		return rc;
-	pr_err("transfer_start_show %d\n",
-	       pst->prop[XM_PROP_BT_TRANSFER_START]);
+	pr_debug("transfer_start_show %d\n",
+		 pst->prop[XM_PROP_BT_TRANSFER_START]);
 	return sysfs_emit(buf, "%u\n",
 			  pst->prop[XM_PROP_BT_TRANSFER_START]);
 }
@@ -1960,7 +2098,7 @@ static ssize_t power_max_show(const struct class *c, const struct class_attribut
 			usb_present = val.intval;
 		else
 			usb_present = 0;
-		pr_err("usb_present: %d\n", usb_present);
+		pr_debug("usb_present: %d\n", usb_present);
 	}
 	if (usb_present) {
 		rc = read_property_id(bcdev, xm_pst, XM_PROP_APDO_MAX);
@@ -1969,7 +2107,7 @@ static ssize_t power_max_show(const struct class *c, const struct class_attribut
 		return sysfs_emit(buf, "%u",
 				  xm_pst->prop[XM_PROP_APDO_MAX]);
 	}
-	pr_err("tx_adapter:%d\n", xm_pst->prop[XM_PROP_TX_ADAPTER]);
+	pr_debug("tx_adapter:%d\n", xm_pst->prop[XM_PROP_TX_ADAPTER]);
 #if defined(CONFIG_MI_WIRELESS)
 	switch (xm_pst->prop[XM_PROP_TX_ADAPTER]) {
 	case ADAPTER_XIAOMI_PD_50W:
@@ -2253,7 +2391,7 @@ static ssize_t request_vdm_cmd_show(const struct class *c,
 		return rc;
 
 	cmd = pst->prop[XM_PROP_UVDM_STATE];
-	pr_info("request_vdm_cmd_show  uvdm_state: %d\n", cmd);
+	pr_debug("request_vdm_cmd_show  uvdm_state: %d\n", cmd);
 
 	switch (cmd) {
 	case USBPD_UVDM_CHARGER_VERSION:
@@ -3470,6 +3608,7 @@ static struct attribute *xiaomi_battery_class_attrs[] = {
 #endif
 #endif
 	&class_attr_power_max.attr,
+	&class_attr_quick_charge_type.attr,
 	NULL,
 };
 

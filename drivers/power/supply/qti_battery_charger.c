@@ -832,6 +832,74 @@ static void battery_chg_check_status_work(struct work_struct *work)
 	kernel_power_off();
 }
 
+static void battery_chg_batt_notify_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+					struct battery_chg_dev,
+					batt_notify_work.work);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	unsigned long flags;
+
+	spin_lock_irqsave(&bcdev->batt_notify_lock, flags);
+	bcdev->batt_notify_pending = false;
+	bcdev->batt_notify_seen = true;
+	bcdev->last_batt_notify_jiffies = jiffies;
+	spin_unlock_irqrestore(&bcdev->batt_notify_lock, flags);
+
+	if (pst->psy) {
+		power_supply_changed(pst->psy);
+		if (!bcdev->reverse_chg_flag)
+			pm_wakeup_dev_event(bcdev->dev, 50, true);
+	}
+}
+
+static void battery_chg_schedule_batt_notify(struct battery_chg_dev *bcdev)
+{
+	unsigned long flags, now = jiffies, delay = 0;
+	unsigned long coalesce_win = msecs_to_jiffies(BATT_NOTIFY_COALESCE_MS);
+	unsigned long warn_win = msecs_to_jiffies(BATT_NOTIFY_WARN_WINDOW_MS);
+	unsigned int win_count, coalesced;
+	bool need_schedule = false, warn = false;
+
+	spin_lock_irqsave(&bcdev->batt_notify_lock, flags);
+	if (!bcdev->batt_notify_window_count ||
+	    time_after_eq(now, bcdev->batt_notify_window_start + warn_win)) {
+		bcdev->batt_notify_window_start = now;
+		bcdev->batt_notify_window_count = 1;
+		bcdev->batt_notify_coalesced = 0;
+	} else {
+		bcdev->batt_notify_window_count++;
+	}
+
+	if (bcdev->batt_notify_pending) {
+		bcdev->batt_notify_coalesced++;
+	} else {
+		if (bcdev->batt_notify_seen &&
+		    time_before(now, bcdev->last_batt_notify_jiffies + coalesce_win)) {
+			delay = (bcdev->last_batt_notify_jiffies + coalesce_win) - now;
+			bcdev->batt_notify_coalesced++;
+		} else {
+			delay = 0;
+		}
+		bcdev->batt_notify_pending = true;
+		need_schedule = true;
+	}
+
+	win_count = bcdev->batt_notify_window_count;
+	coalesced = bcdev->batt_notify_coalesced;
+	if (win_count >= BATT_NOTIFY_WARN_THRESHOLD)
+		warn = true;
+	spin_unlock_irqrestore(&bcdev->batt_notify_lock, flags);
+
+	if (warn)
+		pr_warn_ratelimited("ADSP battery notify storm: %u events in <=%u ms (coalesced %u, health=%u)\n",
+				    win_count, BATT_NOTIFY_WARN_WINDOW_MS, coalesced,
+				    READ_ONCE(bcdev->psy_list[PSY_TYPE_BATTERY].prop[BATT_HEALTH]));
+
+	if (need_schedule)
+		schedule_delayed_work(&bcdev->batt_notify_work, delay);
+}
+
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 				size_t len)
 {
@@ -856,9 +924,10 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 	switch (notification) {
 	case BC_BATTERY_STATUS_GET:
 	case BC_GENERIC_NOTIFY:
-		pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
 		if (bcdev->shutdown_volt_mv > 0)
 			schedule_work(&bcdev->battery_check_work);
+		if (bcdev->psy_list[PSY_TYPE_BATTERY].psy)
+			battery_chg_schedule_batt_notify(bcdev);
 		break;
 	case BC_USB_STATUS_GET(USB_1_PORT_ID):
 		bcdev->usb_active[USB_1_PORT_ID] = true;
@@ -1516,11 +1585,15 @@ static const enum power_supply_property battery_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
+#if !defined(CONFIG_RENOIR_FOR_BUILD)
 	POWER_SUPPLY_PROP_CURRENT_AVG,
+#endif
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT,
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX,
+#if !defined(CONFIG_RENOIR_FOR_BUILD)
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD,
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
+#endif
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
 	POWER_SUPPLY_PROP_TEMP,
 	POWER_SUPPLY_PROP_TECHNOLOGY,
@@ -1652,8 +1725,14 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 		usb_psy_desc[USB_1_PORT_ID].num_properties = ARRAY_SIZE(uusb_props);
 	}
 
-	bcdev->psy_list[PSY_TYPE_USB].psy =
-		devm_power_supply_register(bcdev->dev, &usb_psy_desc[USB_1_PORT_ID], &psy_cfg);
+	{
+		struct power_supply_config usb_psy_cfg = psy_cfg;
+
+		usb_psy_cfg.attr_grp = xiaomi_usb_psy_groups;
+		bcdev->psy_list[PSY_TYPE_USB].psy =
+			devm_power_supply_register(bcdev->dev, &usb_psy_desc[USB_1_PORT_ID],
+						   &usb_psy_cfg);
+	}
 	if (IS_ERR(bcdev->psy_list[PSY_TYPE_USB].psy)) {
 		rc = PTR_ERR(bcdev->psy_list[PSY_TYPE_USB].psy);
 		bcdev->psy_list[PSY_TYPE_USB].psy = NULL;
@@ -2516,11 +2595,15 @@ static struct attribute *battery_class_no_wls_attrs[] = {
 	&class_attr_ship_mode_en.attr,
 	&class_attr_restrict_chg.attr,
 	&class_attr_restrict_cur.attr,
+#if !defined(CONFIG_RENOIR_FOR_BUILD)
 	&class_attr_usb_num_ports.attr,
+#endif
 	&class_attr_usb_real_type.attr,
 	&class_attr_usb_typec_compliant.attr,
+#if !defined(CONFIG_RENOIR_FOR_BUILD)
 	&class_attr_charge_control_en.attr,
 	&class_attr_battery_parallel_cell_count.attr,
+#endif
 	NULL,
 };
 ATTRIBUTE_GROUPS(battery_class_no_wls);
@@ -3024,6 +3107,7 @@ static int battery_chg_probe(struct platform_device *pdev)
 	}
 
 	mutex_init(&bcdev->rw_lock);
+	spin_lock_init(&bcdev->batt_notify_lock);
 	init_rwsem(&bcdev->state_sem);
 	init_completion(&bcdev->ack);
 	init_completion(&bcdev->fw_buf_ack);
@@ -3031,6 +3115,7 @@ static int battery_chg_probe(struct platform_device *pdev)
 	INIT_WORK(&bcdev->subsys_up_work, battery_chg_subsys_up_work);
 	INIT_WORK(&bcdev->usb_type_work, battery_chg_update_usb_type_work);
 	INIT_WORK(&bcdev->battery_check_work, battery_chg_check_status_work);
+	INIT_DELAYED_WORK(&bcdev->batt_notify_work, battery_chg_batt_notify_work);
 	INIT_WORK(&bcdev->fb_notifier_work, battery_chg_fb_notifier_work);
 	INIT_DELAYED_WORK(&bcdev->xm_prop_change_work, generate_xm_charge_uvent);
 	INIT_DELAYED_WORK(&bcdev->charger_debug_info_print_work,
@@ -3186,6 +3271,7 @@ error:
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->subsys_up_work);
 	cancel_work_sync(&bcdev->battery_check_work);
+	cancel_delayed_work_sync(&bcdev->batt_notify_work);
 	cancel_work_sync(&bcdev->fb_notifier_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
 	cancel_delayed_work_sync(&bcdev->charger_debug_info_print_work);
@@ -3218,6 +3304,7 @@ static void battery_chg_remove(struct platform_device *pdev)
 	cancel_work_sync(&bcdev->subsys_up_work);
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->battery_check_work);
+	cancel_delayed_work_sync(&bcdev->batt_notify_work);
 	cancel_work_sync(&bcdev->fb_notifier_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
 	cancel_delayed_work_sync(&bcdev->charger_debug_info_print_work);

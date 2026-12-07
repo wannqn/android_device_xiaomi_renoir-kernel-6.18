@@ -9,7 +9,9 @@
 #define __QTI_BATTERY_CHARGER_H
 
 #include <linux/extcon-provider.h>
+#include <linux/jiffies.h>
 #include <linux/power_supply.h>
+#include <linux/spinlock.h>
 #include <linux/soc/qcom/qti_pmic_glink.h>
 #include <linux/soc/qcom/battery_charger.h>
 #include <linux/thermal.h>
@@ -60,6 +62,9 @@
 #define WLS_FW_BUF_SIZE			128
 #define CPS_WLS_FW_BUF_SIZE		256
 #define DEFAULT_RESTRICT_FCC_UA		1000000
+#define BATT_NOTIFY_COALESCE_MS		300
+#define BATT_NOTIFY_WARN_WINDOW_MS	2000
+#define BATT_NOTIFY_WARN_THRESHOLD	8
 
 /* Xiaomi adapters, as the charger firmware reports them */
 #define ADAPTER_NONE			0x0
@@ -584,6 +589,14 @@ struct battery_chg_dev {
 	struct work_struct		subsys_up_work;
 	struct work_struct		usb_type_work;
 	struct work_struct		battery_check_work;
+	struct delayed_work		batt_notify_work;
+	spinlock_t			batt_notify_lock;
+	unsigned long			last_batt_notify_jiffies;
+	unsigned long			batt_notify_window_start;
+	unsigned int			batt_notify_window_count;
+	unsigned int			batt_notify_coalesced;
+	bool				batt_notify_seen;
+	bool				batt_notify_pending;
 	int				fake_soc;
 	bool				block_tx;
 	bool				ship_mode_en;
@@ -648,8 +661,18 @@ int usb_psy_get_prop(struct power_supply *psy,
 		     enum power_supply_property prop,
 		     union power_supply_propval *pval);
 
+enum xm_quick_charge_type {
+	QUICK_CHARGE_NORMAL = 0,	/* Charging Power <= 10W */
+	QUICK_CHARGE_FAST,		/* 10W < Charging Power <= 20W */
+	QUICK_CHARGE_FLASH,		/* 20W < Charging Power <= 30W */
+	QUICK_CHARGE_TURBE,		/* 30W < Charging Power <= 50W */
+	QUICK_CHARGE_SUPER,		/* Charging Power > 50W */
+	QUICK_CHARGE_MAX,
+};
+
 /* qti_battery_charger_xiaomi.c */
 extern const struct attribute_group xiaomi_battery_class_group;
+extern const struct attribute_group *xiaomi_usb_psy_groups[];
 void generate_xm_charge_uvent(struct work_struct *work);
 void xm_charger_debug_info_print_work(struct work_struct *work);
 
