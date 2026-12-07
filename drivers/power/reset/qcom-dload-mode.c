@@ -350,6 +350,8 @@ static int qcom_dload_panic(struct notifier_block *this, unsigned long event,
 	struct qcom_dload *poweroff = container_of(this, struct qcom_dload,
 						     panic_nb);
 	poweroff->in_panic = true;
+	/* Always warm-reset on panic so LPDDR retains ramoops/pstore */
+	reboot_mode = REBOOT_WARM;
 	if (enable_dump)
 		msm_enable_dump_mode(true);
 	return NOTIFY_OK;

@@ -1888,6 +1888,7 @@ detach_device:
 	iommu_detach_device(uaudio_qdev->domain, &pdev->dev);
 free_domain:
 	iommu_domain_free(uaudio_qdev->domain);
+	uaudio_qdev = NULL;
 	return ret;
 }
 
@@ -1897,6 +1898,7 @@ static void uaudio_qmi_plat_remove(struct platform_device *pdev)
 	iommu_detach_device(uaudio_qdev->domain, &pdev->dev);
 	iommu_domain_free(uaudio_qdev->domain);
 	uaudio_qdev->domain = NULL;
+	uaudio_qdev = NULL;
 }
 
 static const struct of_device_id of_uaudio_matach[] = {

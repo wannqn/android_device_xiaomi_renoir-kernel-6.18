@@ -173,6 +173,8 @@ int qcom_wdt_pet_suspend(struct device *dev)
 {
 	struct msm_watchdog_data *wdog_data =
 			(struct msm_watchdog_data *)dev_get_drvdata(dev);
+	bool should_disable;
+	int ret = 0;
 
 	if (!wdog_data)
 		return 0;
@@ -183,21 +185,47 @@ int qcom_wdt_pet_suspend(struct device *dev)
 	spin_lock(&wdog_data->freeze_lock);
 	wdog_data->freeze_in_progress = true;
 	spin_unlock(&wdog_data->freeze_lock);
-	wdog_data->ops->reset_wdt(wdog_data);
 	timer_delete_sync(&wdog_data->pet_timer);
-	if (wdog_data->wakeup_irq_enable) {
-		if (wdog_data->hibernate || (pm_suspend_target_state == PM_SUSPEND_MEM) ||
-				(pm_suspend_target_state == PM_SUSPEND_TO_IDLE)) {
-			wdog_data->ops->disable_wdt(wdog_data);
-			wdog_data->enabled = false;
-		}
-		wdog_data->last_pet = sched_clock();
+
+	mutex_lock(&wdog_data->disable_lock);
+	if (!wdog_data->enabled) {
+		mutex_unlock(&wdog_data->disable_lock);
 		return 0;
 	}
 
-	wdog_data->ops->disable_wdt(wdog_data);
-	wdog_data->enabled = false;
+	wdog_data->ops->reset_wdt(wdog_data);
+	should_disable = !wdog_data->wakeup_irq_enable ||
+			 wdog_data->hibernate ||
+			 (pm_suspend_target_state == PM_SUSPEND_MEM) ||
+			 (pm_suspend_target_state == PM_SUSPEND_TO_IDLE);
+
+	if (should_disable) {
+		ret = wdog_data->ops->disable_wdt(wdog_data);
+		if (ret) {
+			unsigned long delay_time =
+				msecs_to_jiffies(wdog_data->pet_time);
+
+			dev_err(wdog_data->dev,
+				"Failed to disable WDT on suspend (ret=%d), aborting suspend\n",
+				ret);
+			wdog_data->ops->reset_wdt(wdog_data);
+			wdog_data->last_pet = sched_clock();
+			mutex_unlock(&wdog_data->disable_lock);
+
+			spin_lock(&wdog_data->freeze_lock);
+			wdog_data->freeze_in_progress = false;
+			mod_timer(&wdog_data->pet_timer, jiffies + delay_time);
+			spin_unlock(&wdog_data->freeze_lock);
+			if (wdog_data->user_pet_enabled)
+				mod_timer(&wdog_data->user_pet_timer,
+					  jiffies + msecs_to_jiffies(
+						wdog_data->bark_time + 3 * 1000));
+			return ret;
+		}
+		wdog_data->enabled = false;
+	}
 	wdog_data->last_pet = sched_clock();
+	mutex_unlock(&wdog_data->disable_lock);
 	return 0;
 }
 EXPORT_SYMBOL(qcom_wdt_pet_suspend);
@@ -217,41 +245,49 @@ int qcom_wdt_pet_resume(struct device *dev)
 	struct msm_watchdog_data *wdog_data =
 			(struct msm_watchdog_data *)dev_get_drvdata(dev);
 	unsigned long delay_time = 0;
+	int ret;
 
 	if (!wdog_data)
 		return 0;
 
 	val = BIT(EN);
+	mutex_lock(&wdog_data->disable_lock);
+	if (!wdog_data->enabled) {
+		if (wdog_data->wakeup_irq_enable) {
+			if (wdog_data->hibernate ||
+			    (pm_suspend_target_state == PM_SUSPEND_MEM) ||
+			    (pm_suspend_target_state == PM_SUSPEND_TO_IDLE)) {
+				wdog_data->ops->set_bark_time(wdog_data->bark_time,
+							      wdog_data);
+				wdog_data->ops->set_bite_time(wdog_data->bark_time + 3 * 1000,
+							      wdog_data);
+				val |= BIT(UNMASKED_INT_EN);
+			}
+		}
+		ret = wdog_data->ops->enable_wdt(val, wdog_data);
+		if (ret)
+			dev_err(wdog_data->dev,
+				"Failed to re-enable WDT on resume (ret=%d)\n",
+				ret);
+		else
+			wdog_data->enabled = true;
+	}
+	if (wdog_data->enabled) {
+		wdog_data->ops->reset_wdt(wdog_data);
+		wdog_data->last_pet = sched_clock();
+	}
+	mutex_unlock(&wdog_data->disable_lock);
+
 	if (wdog_data->user_pet_enabled) {
 		delay_time = msecs_to_jiffies(wdog_data->bark_time + 3 * 1000);
-		wdog_data->user_pet_timer.expires = jiffies + delay_time;
-		add_timer(&wdog_data->user_pet_timer);
+		mod_timer(&wdog_data->user_pet_timer, jiffies + delay_time);
 	}
 
 	delay_time = msecs_to_jiffies(wdog_data->pet_time);
 	spin_lock(&wdog_data->freeze_lock);
-	wdog_data->pet_timer.expires = jiffies + delay_time;
-	add_timer(&wdog_data->pet_timer);
 	wdog_data->freeze_in_progress = false;
+	mod_timer(&wdog_data->pet_timer, jiffies + delay_time);
 	spin_unlock(&wdog_data->freeze_lock);
-	if (wdog_data->wakeup_irq_enable) {
-		if (wdog_data->hibernate || (pm_suspend_target_state == PM_SUSPEND_MEM) ||
-				(pm_suspend_target_state == PM_SUSPEND_TO_IDLE)) {
-			wdog_data->ops->set_bark_time(wdog_data->bark_time, wdog_data);
-			wdog_data->ops->set_bite_time(wdog_data->bark_time + 3 * 1000, wdog_data);
-			val |= BIT(UNMASKED_INT_EN);
-			wdog_data->ops->enable_wdt(val, wdog_data);
-			wdog_data->enabled = true;
-		}
-		wdog_data->ops->reset_wdt(wdog_data);
-		wdog_data->last_pet = sched_clock();
-		return 0;
-	}
-
-	wdog_data->ops->enable_wdt(val, wdog_data);
-	wdog_data->ops->reset_wdt(wdog_data);
-	wdog_data->enabled = true;
-	wdog_data->last_pet = sched_clock();
 	return 0;
 }
 EXPORT_SYMBOL(qcom_wdt_pet_resume);
@@ -334,7 +370,6 @@ static void qcom_wdt_disable(struct msm_watchdog_data *wdog_dd)
 	timer_delete_sync(&wdog_dd->pet_timer);
 	if (wdog_dd->user_pet_enabled)
 		timer_delete_sync(&wdog_dd->user_pet_timer);
-	wdog_dd->ops->disable_wdt(wdog_dd);
 	dev_err(wdog_dd->dev, "QCOM Apps Watchdog deactivated\n");
 }
 
@@ -583,12 +618,14 @@ static __ref int qcom_wdt_kthread(void *arg)
 
 		wdog_dd->timer_expired = false;
 		wdog_dd->user_pet_complete = !wdog_dd->user_pet_enabled;
+		delay_time = msecs_to_jiffies(wdog_dd->pet_time);
 
+		mutex_lock(&wdog_dd->disable_lock);
 		if (wdog_dd->enabled) {
-			delay_time = msecs_to_jiffies(wdog_dd->pet_time);
 			wdog_dd->ops->reset_wdt(wdog_dd);
 			wdog_dd->last_pet = sched_clock();
 		}
+		mutex_unlock(&wdog_dd->disable_lock);
 		/* Check again before scheduling
 		 * Could have been changed on other cpu
 		 */
@@ -640,6 +677,7 @@ void qcom_wdt_remove(struct platform_device *pdev)
 {
 	struct msm_watchdog_data *wdog_dd = platform_get_drvdata(pdev);
 
+	unregister_pm_notifier(&qcom_wdt_notif_block);
 	if (!IPI_CORES_IN_LPM)
 		cpu_pm_unregister_notifier(&wdog_dd->wdog_cpu_pm_nb);
 
@@ -719,6 +757,9 @@ static irqreturn_t qcom_wdt_bark_handler(int irq, void *dev_id)
 #endif
 
 	md_dump_process();
+	wdog_dd->ops->show_wdt_status(wdog_dd);
+	if (!WDOG_BITE_ON_PANIC)
+		panic("QCOM Apps Watchdog bark");
 	qcom_wdt_trigger_bite();
 
 	return IRQ_HANDLED;
@@ -784,7 +825,7 @@ static int qcom_wdt_init(struct msm_watchdog_data *wdog_dd,
 		}
 	}
 
-	wdog_data->hibernate = false;
+	wdog_dd->hibernate = false;
 	ret = register_pm_notifier(&qcom_wdt_notif_block);
 	if (ret)
 		return ret;
@@ -818,6 +859,7 @@ static int qcom_wdt_init(struct msm_watchdog_data *wdog_dd,
 
 	ret = wdog_dd->ops->enable_wdt(val, wdog_dd);
 	if (ret) {
+		unregister_pm_notifier(&qcom_wdt_notif_block);
 		atomic_notifier_chain_unregister(&panic_notifier_list,
 						 &wdog_dd->panic_blk);
 		qcom_wdt_unregister_die_notifier(wdog_dd);

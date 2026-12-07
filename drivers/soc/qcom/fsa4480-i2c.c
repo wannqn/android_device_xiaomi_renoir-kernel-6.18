@@ -423,6 +423,13 @@ static int fsa4480_probe(struct i2c_client *i2c)
 	fsa4480_update_reg_defaults(fsa_priv->regmap);
 	devm_regmap_qti_debugfs_register(fsa_priv->dev, fsa_priv->regmap);
 
+	mutex_init(&fsa_priv->notification_lock);
+	i2c_set_clientdata(i2c, fsa_priv);
+	INIT_WORK(&fsa_priv->usbc_analog_work,
+		  fsa4480_usbc_analog_work_fn);
+	BLOCKING_INIT_NOTIFIER_HEAD(&fsa_priv->fsa4480_notifier);
+	device_init_wakeup(fsa_priv->dev, true);
+
 	// On legacy targets that use PMIC charger path,check use_powersupply prop
 	rc = of_property_read_u32(fsa_priv->dev->of_node,
 			"qcom,use-power-supply", &use_powersupply);
@@ -467,14 +474,6 @@ static int fsa4480_probe(struct i2c_client *i2c)
 			goto err_supply;
 		}
 	}
-
-	mutex_init(&fsa_priv->notification_lock);
-	i2c_set_clientdata(i2c, fsa_priv);
-
-	INIT_WORK(&fsa_priv->usbc_analog_work,
-		  fsa4480_usbc_analog_work_fn);
-
-	BLOCKING_INIT_NOTIFIER_HEAD(&fsa_priv->fsa4480_notifier);
 
 	register_otherkobj_under_mmsysfs(MM_HW_AS,
 					 MM_HARDWARE_SYSFS_AUDIOSWITCH_FOLDER);
