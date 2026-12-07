@@ -475,9 +475,11 @@ static int bcl_read_ibat(struct thermal_zone_device *tz, int *adc_value)
 	struct bcl_peripheral_data *bat_data =
 		(struct bcl_peripheral_data *)tz->devdata;
 	struct bcl_device *bcl_perph = (struct bcl_device *)bat_data->dev;
+	bool one_byte = bcl_perph->desc->one_byte_reg ||
+			bcl_perph->dig_major < BCL_GEN4_MAJOR_REV;
 
 	*adc_value = val;
-	if (bcl_perph->desc->one_byte_reg)
+	if (one_byte)
 		ret = bcl_read_register(bat_data->dev, BCL_IBAT_READ, &val);
 	else
 		ret = bcl_read_multi_register(bat_data->dev, BCL_IBAT_READ, &val, 2);
@@ -486,7 +488,7 @@ static int bcl_read_ibat(struct thermal_zone_device *tz, int *adc_value)
 		return ret;
 
 	/* IBat ADC reading is in 2's compliment form */
-	if (bcl_perph->desc->one_byte_reg)
+	if (one_byte)
 		*adc_value = sign_extend32(val, 7);
 	else
 		*adc_value = sign_extend32(val, 15);
@@ -541,6 +543,8 @@ static int bcl_read_vbat_tz(struct thermal_zone_device *tzd, int *adc_value)
 	struct bcl_peripheral_data *bat_data =
 		(struct bcl_peripheral_data *)tzd->devdata;
 	struct bcl_device *bcl_perph = bat_data->dev;
+	bool one_byte = bcl_perph->desc->one_byte_reg ||
+			bcl_perph->dig_major < BCL_GEN4_MAJOR_REV;
 
 	if (bcl_perph->vph_dynamic_thresh) {
 		*adc_value = -1;
@@ -548,7 +552,7 @@ static int bcl_read_vbat_tz(struct thermal_zone_device *tzd, int *adc_value)
 	}
 
 	*adc_value = val;
-	if (bcl_perph->desc->one_byte_reg)
+	if (one_byte)
 		ret = bcl_read_register(bat_data->dev, BCL_VBAT_READ, &val);
 	else
 		ret = bcl_read_multi_register(bat_data->dev, BCL_VBAT_READ,
@@ -558,13 +562,11 @@ static int bcl_read_vbat_tz(struct thermal_zone_device *tzd, int *adc_value)
 		return ret;
 
 	*adc_value = val;
-	if ((bcl_perph->desc->one_byte_reg &&
-			*adc_value == BCL_VBAT_NO_READING) ||
-		(!(bcl_perph->desc->one_byte_reg) &&
-			*adc_value == BCL_VBAT_4G_NO_READING)) {
+	if ((one_byte && *adc_value == BCL_VBAT_NO_READING) ||
+		(!one_byte && *adc_value == BCL_VBAT_4G_NO_READING)) {
 		*adc_value = bat_data->last_val;
 	} else {
-		if (bcl_perph->desc->one_byte_reg)
+		if (one_byte)
 			convert_adc_to_vbat_val(adc_value,
 				bat_data->dev->desc->vbat_scaling_factor,
 				bat_data->dev->desc->batt_conf_valid);

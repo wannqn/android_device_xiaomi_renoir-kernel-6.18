@@ -62,4 +62,6 @@ static inline int setup_ddrllcc_fp_device(struct device *dev,
 #endif
 int setup_icc_sp_device(struct device *dev, struct dcvs_hw *hw,
 					struct dcvs_path *path);
+void qcom_dcvs_devfreq_compat_init(struct device *soc_dev,
+					struct dcvs_hw **hw_devs);
 #endif /* _QCOM_DCVS_PRIVATE_H */

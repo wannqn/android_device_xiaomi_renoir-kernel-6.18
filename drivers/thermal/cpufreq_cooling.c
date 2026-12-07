@@ -589,7 +589,7 @@ __cpufreq_cooling_register(struct device_node *np,
 	}
 
 	cdev = ERR_PTR(-ENOMEM);
-	name = kasprintf(GFP_KERNEL, "cpufreq-%s", dev_name(dev));
+	name = kasprintf(GFP_KERNEL, "thermal-cpufreq-%d", policy->cpu);
 	if (!name)
 		goto remove_qos_req;
 

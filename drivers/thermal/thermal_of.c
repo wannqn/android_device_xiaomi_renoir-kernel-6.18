@@ -89,7 +89,7 @@ static int thermal_of_populate_trip(struct device_node *np,
 		return ret;
 	}
 
-	trip->flags = THERMAL_TRIP_FLAG_RW_TEMP;
+	trip->flags = THERMAL_TRIP_FLAG_RW;
 
 	trip->priv = np;
 	trace_android_vh_update_thermal_trip_flag(trip);
@@ -127,9 +127,12 @@ static struct thermal_trip *thermal_of_trips_init(struct device_node *np, int *n
 	return no_free_ptr(tt);
 }
 
-static struct device_node *of_thermal_zone_find(struct device_node *sensor, int id)
+static struct device_node *of_thermal_zone_find(struct device_node *sensor,
+						int id,
+						struct device_node *prev)
 {
 	struct of_phandle_args sensor_specs;
+	bool found_prev = !prev;
 
 	struct device_node *np __free(device_node) = of_find_node_by_name(NULL, "thermal-zones");
 	if (!np) {
@@ -144,6 +147,12 @@ static struct device_node *of_thermal_zone_find(struct device_node *sensor, int 
 	for_each_available_child_of_node_scoped(np, child) {
 
 		int count, i;
+
+		if (!found_prev) {
+			if (child == prev)
+				found_prev = true;
+			continue;
+		}
 
 		count = of_count_phandle_with_args(child, "thermal-sensors",
 						   "#thermal-sensor-cells");
@@ -204,9 +213,13 @@ static void thermal_of_parameters_init(struct device_node *np,
 {
 	int coef[2];
 	int ncoef = ARRAY_SIZE(coef);
+	const char *gov;
 	int prop, ret;
 
 	tzp->no_hwmon = true;
+
+	if (!of_property_read_string(np, "thermal-governor", &gov))
+		tzp->governor_name = gov;
 
 	if (!of_property_read_u32(np, "sustainable-power", &prop))
 		tzp->sustainable_power = prop;
@@ -273,6 +286,11 @@ static bool thermal_of_get_cooling_spec(struct device_node *map_np, int index,
 
 	c->lower = cooling_spec.args[0];
 	c->upper = cooling_spec.args[1];
+	/* Qualcomm DT uses THERMAL_MAX_LIMIT (0xfffffffe) to denote max_state */
+	if (c->lower == (u32)~1U)
+		c->lower = cdev->max_state;
+	if (c->upper == (u32)~1U)
+		c->upper = cdev->max_state;
 	c->weight = weight;
 
 	return true;
@@ -368,35 +386,26 @@ static void thermal_of_zone_unregister(struct thermal_zone_device *tz)
  *	- ENOMEM: if one structure can not be allocated
  *	- Other negative errors are returned by the underlying called functions
  */
-static struct thermal_zone_device *thermal_of_zone_register(struct device_node *sensor, int id, void *data,
-							    const struct thermal_zone_device_ops *ops)
+static struct thermal_zone_device *thermal_of_zone_register_np(struct device_node *np, void *data,
+							       const struct thermal_zone_device_ops *ops)
 {
 	struct thermal_zone_device_ops of_ops = *ops;
 	struct thermal_zone_device *tz;
 	struct thermal_trip *trips;
 	struct thermal_zone_params tzp = {};
-	struct device_node *np;
 	const char *action;
 	int delay, pdelay;
 	int ntrips;
 	int ret;
 
-	np = of_thermal_zone_find(sensor, id);
-	if (IS_ERR(np)) {
-		if (PTR_ERR(np) != -ENODEV)
-			pr_err("Failed to find thermal zone for %pOFn id=%d\n", sensor, id);
-		return ERR_CAST(np);
-	}
-
 	trips = thermal_of_trips_init(np, &ntrips);
 	if (IS_ERR(trips)) {
-		pr_err("Failed to parse trip points for %pOFn id=%d\n", sensor, id);
-		ret = PTR_ERR(trips);
-		goto out_of_node_put;
+		pr_err("Failed to parse trip points for %pOFn\n", np);
+		return ERR_CAST(trips);
 	}
 
 	if (!trips)
-		pr_info("No trip points found for %pOFn id=%d\n", sensor, id);
+		pr_info("No trip points found for %pOFn\n", np);
 
 	ret = thermal_of_monitor_init(np, &delay, &pdelay);
 	if (ret) {
@@ -425,7 +434,6 @@ static struct thermal_zone_device *thermal_of_zone_register(struct device_node *
 		goto out_kfree_trips;
 	}
 
-	of_node_put(np);
 	kfree(trips);
 
 	ret = thermal_zone_device_enable(tz);
@@ -440,8 +448,6 @@ static struct thermal_zone_device *thermal_of_zone_register(struct device_node *
 
 out_kfree_trips:
 	kfree(trips);
-out_of_node_put:
-	of_node_put(np);
 
 	return ERR_PTR(ret);
 }
@@ -476,20 +482,67 @@ struct thermal_zone_device *devm_thermal_of_zone_register(struct device *dev, in
 							  const struct thermal_zone_device_ops *ops)
 {
 	struct thermal_zone_device **ptr, *tzd;
+	struct thermal_zone_device_ops extra_ops;
+	struct device_node *np, *next;
+
+	np = of_thermal_zone_find(dev->of_node, sensor_id, NULL);
+	if (IS_ERR(np)) {
+		if (PTR_ERR(np) != -ENODEV)
+			pr_err("Failed to find thermal zone for %pOFn id=%d\n",
+			       dev->of_node, sensor_id);
+		return ERR_CAST(np);
+	}
 
 	ptr = devres_alloc(devm_thermal_of_zone_release, sizeof(*ptr),
 			   GFP_KERNEL);
-	if (!ptr)
+	if (!ptr) {
+		of_node_put(np);
 		return ERR_PTR(-ENOMEM);
+	}
 
-	tzd = thermal_of_zone_register(dev->of_node, sensor_id, data, ops);
+	tzd = thermal_of_zone_register_np(np, data, ops);
 	if (IS_ERR(tzd)) {
+		of_node_put(np);
 		devres_free(ptr);
 		return tzd;
 	}
 
 	*ptr = tzd;
 	devres_add(dev, ptr);
+
+	/*
+	 * Register any additional thermal zones referencing the same
+	 * (sensor, id) pair without .set_trips so they never overwrite
+	 * the primary zone's hardware trip comparator.
+	 */
+	extra_ops = *ops;
+	extra_ops.set_trips = NULL;
+
+	while (1) {
+		struct thermal_zone_device **extra_ptr, *extra_tzd;
+
+		next = of_thermal_zone_find(dev->of_node, sensor_id, np);
+		of_node_put(np);
+		if (IS_ERR(next))
+			break;
+		np = next;
+
+		extra_ptr = devres_alloc(devm_thermal_of_zone_release,
+					 sizeof(*extra_ptr), GFP_KERNEL);
+		if (!extra_ptr)
+			continue;
+
+		extra_tzd = thermal_of_zone_register_np(np, data, &extra_ops);
+		if (IS_ERR(extra_tzd)) {
+			pr_warn("Failed to register secondary thermal zone %pOFn: %ld\n",
+				np, PTR_ERR(extra_tzd));
+			devres_free(extra_ptr);
+			continue;
+		}
+
+		*extra_ptr = extra_tzd;
+		devres_add(dev, extra_ptr);
+	}
 
 	return tzd;
 }

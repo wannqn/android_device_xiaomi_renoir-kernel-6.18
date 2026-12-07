@@ -9,7 +9,7 @@ obj-$(CONFIG_QCOM_DCVS_FP) += dcvs_fp.o
 obj-$(CONFIG_QCOM_MEMLAT) += memlat.o
 
 obj-$(CONFIG_QCOM_DCVS) += qcom-dcvs.o
-qcom-dcvs-objs += dcvs.o dcvs_epss.o dcvs_icc.o trace-dcvs.o
+qcom-dcvs-objs += dcvs.o dcvs_epss.o dcvs_icc.o dcvs_devfreq_compat.o trace-dcvs.o
 
 obj-$(CONFIG_QCOM_PMU_LIB) += qcom-pmu-lib.o
 qcom-pmu-lib-objs += pmu_lib.o

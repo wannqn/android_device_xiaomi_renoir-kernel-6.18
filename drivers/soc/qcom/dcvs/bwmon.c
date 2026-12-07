@@ -2265,6 +2265,8 @@ static int qcom_bwmon_driver_probe(struct platform_device *pdev)
 		goto err_sysfs;
 	}
 
+	qcom_dcvs_register_bwmon_kobj(m->hw.dcvs_hw, &node->kobj);
+
 	return 0;
 
 err_sysfs:

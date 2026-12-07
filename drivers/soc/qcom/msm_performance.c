@@ -368,9 +368,9 @@ cleanup:
 static ssize_t set_cpu_min_freq(struct kobject *kobj,
 	struct kobj_attribute *attr, const char *buf, size_t count)
 {
-	int i, ntokens = 0;
+	int i;
 	unsigned int val, cpu;
-	const char *cp = buf;
+	char *tmp, *p, *tok;
 	struct cpu_status *i_cpu_stats;
 	struct freq_qos_request *req;
 	bool boosted = false;
@@ -389,18 +389,24 @@ static ssize_t set_cpu_min_freq(struct kobject *kobj,
 	}
 	mutex_unlock(&freq_pmqos_lock);
 
-	while ((cp = strpbrk(cp + 1, " :")))
-		ntokens++;
+	tmp = kstrndup(buf, count, GFP_KERNEL);
+	if (!tmp)
+		return -ENOMEM;
 
-	/* CPU:value pair */
-	if (!(ntokens % 2))
+	p = strim(tmp);
+	if (!*p) {
+		kfree(tmp);
 		return -EINVAL;
+	}
 
-	cp = buf;
 	cpumask_clear(limit_mask_min);
-	for (i = 0; i < ntokens; i += 2) {
-		if (sscanf(cp, "%u:%u", &cpu, &val) != 2)
+	while ((tok = strsep(&p, " \t")) != NULL) {
+		if (!*tok)
+			continue;
+		if (sscanf(tok, "%u:%u", &cpu, &val) != 2) {
+			kfree(tmp);
 			return -EINVAL;
+		}
 		if (cpu >= nr_cpu_ids)
 			break;
 
@@ -412,10 +418,8 @@ static ssize_t set_cpu_min_freq(struct kobject *kobj,
 				boosted = true;
 			cpumask_set_cpu(cpu, limit_mask_min);
 		}
-
-		cp = strnchr(cp, strlen(cp), ' ');
-		cp++;
 	}
+	kfree(tmp);
 
 	/*
 	 * Since on synchronous systems policy is shared amongst multiple
@@ -466,9 +470,9 @@ static ssize_t get_cpu_min_freq(struct kobject *kobj,
 static ssize_t set_cpu_max_freq(struct kobject *kobj,
 	struct kobj_attribute *attr, const char *buf, size_t count)
 {
-	int i, ntokens = 0;
+	int i;
 	unsigned int val, cpu;
-	const char *cp = buf;
+	char *tmp, *p, *tok;
 	struct cpu_status *i_cpu_stats;
 	struct freq_qos_request *req;
 	int ret = 0;
@@ -486,18 +490,24 @@ static ssize_t set_cpu_max_freq(struct kobject *kobj,
 	}
 	mutex_unlock(&freq_pmqos_lock);
 
-	while ((cp = strpbrk(cp + 1, " :")))
-		ntokens++;
+	tmp = kstrndup(buf, count, GFP_KERNEL);
+	if (!tmp)
+		return -ENOMEM;
 
-	/* CPU:value pair */
-	if (!(ntokens % 2))
+	p = strim(tmp);
+	if (!*p) {
+		kfree(tmp);
 		return -EINVAL;
+	}
 
-	cp = buf;
 	cpumask_clear(limit_mask_max);
-	for (i = 0; i < ntokens; i += 2) {
-		if (sscanf(cp, "%u:%u", &cpu, &val) != 2)
+	while ((tok = strsep(&p, " \t")) != NULL) {
+		if (!*tok)
+			continue;
+		if (sscanf(tok, "%u:%u", &cpu, &val) != 2) {
+			kfree(tmp);
 			return -EINVAL;
+		}
 		if (cpu >= nr_cpu_ids)
 			break;
 
@@ -508,10 +518,8 @@ static ssize_t set_cpu_max_freq(struct kobject *kobj,
 							(unsigned int)FREQ_QOS_MAX_DEFAULT_VALUE);
 			cpumask_set_cpu(cpu, limit_mask_max);
 		}
-
-		cp = strnchr(cp, strlen(cp), ' ');
-		cp++;
 	}
+	kfree(tmp);
 
 	cpus_read_lock();
 	for_each_cpu(i, limit_mask_max) {

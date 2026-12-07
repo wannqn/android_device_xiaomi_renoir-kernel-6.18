@@ -53,6 +53,7 @@ struct dcvs_voter {
 
 struct qcom_dcvs_data {
 	struct kobject		kobj;
+	struct device		*soc_dev;
 	struct dcvs_hw		*hw_devs[NUM_DCVS_HW_TYPES];
 	u32			num_hw;
 	u32			num_inited_hw;
@@ -703,6 +704,7 @@ static int qcom_dcvs_dev_probe(struct platform_device *pdev)
 	dcvs_data = devm_kzalloc(dev, sizeof(*dcvs_data), GFP_KERNEL);
 	if (!dcvs_data)
 		return -ENOMEM;
+	dcvs_data->soc_dev = dev->parent;
 
 	dcvs_data->num_hw = of_get_available_child_count(dev->of_node);
 	if (!dcvs_data->num_hw) {
@@ -888,6 +890,8 @@ static int qcom_dcvs_path_probe(struct platform_device *pdev)
 
 	if (qcom_dcvs_hw_and_paths_inited() && !dcvs_data->inited) {
 		dcvs_data->inited = true;
+		qcom_dcvs_devfreq_compat_init(dcvs_data->soc_dev,
+					      dcvs_data->hw_devs);
 		schedule_delayed_work(&dcvs_boot_boost_work,
 				      msecs_to_jiffies(DCVS_BOOT_BOOST_MS));
 	}
