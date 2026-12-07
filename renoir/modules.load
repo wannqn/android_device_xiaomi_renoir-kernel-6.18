@@ -59,6 +59,8 @@ hwkm.ko
 llcc-qcom.ko
 mdt_loader.ko
 minidump.ko
+qcom_wdt_core.ko
+gh_virt_wdt.ko
 pmic-pon-log.ko
 qcom_aoss.ko
 qcom_cpucp.ko
@@ -93,7 +95,6 @@ extcon-usb-gpio.ko
 si_core_module.ko
 aux-bridge.ko
 drm_display_helper.ko
-qti_amoled_ecm.ko
 stm_core.ko
 stm_ftrace.ko
 stm_p_ost.ko
@@ -102,6 +103,7 @@ qcom-vadc-common.ko
 qti-glink-adc.ko
 qcom-spmi-adc5.ko
 pm8941-pwrkey.ko
+qpnp-pbs.ko
 qcom-hv-haptics.ko
 cap1296.ko
 msm_show_resume_irq.ko
@@ -171,10 +173,10 @@ smp2p_sleepstate.ko
 sysmon_subsystem_stats.ko
 sys_pm_vx.ko
 wcd_usbss_i2c.ko
+mmhardware_others.ko
 fsa4480_i2c.ko
 rq_stats.ko
 spi-msm-geni.ko
-spmi-pmic-arb-debug.ko
 bcl_pmic5.ko
 bcl_soc.ko
 cpu_hotplug.ko
@@ -195,6 +197,7 @@ sdpm_clk.ko
 policy_engine.ko
 msm_geni_serial.ko
 dwc3-msm.ko
+snd-usb-audio-qmi.ko
 f_fs_ipc_log.ko
 usb_f_ccid.ko
 usb_f_cdev.ko
@@ -221,6 +224,7 @@ rust_binder.ko
 btqca.ko
 btbcm.ko
 adsp_loader_dlkm.ko
+mmhardware_sysfs_dlkm.ko
 apr_dlkm.ko
 bolero_cdc_dlkm.ko
 bt_fm_slim.ko
@@ -267,6 +271,8 @@ qseecom_dlkm.ko
 rmnet_core.ko
 rmnet_ctl.ko
 rmnet_mem.ko
+rmnet_offload.ko
+rmnet_shs.ko
 rx_macro_dlkm.ko
 smcinvoke_dlkm.ko
 smmu_proxy_dlkm.ko
