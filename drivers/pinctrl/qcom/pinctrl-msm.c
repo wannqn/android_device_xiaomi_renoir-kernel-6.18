@@ -171,7 +171,10 @@ int msm_gpio_get_dir_conn_irq(int gpio_irq)
 	if (!irqd)
 		return -EINVAL;
 
-	for (i = 0; i <= pctrl->n_dir_conns; i++) {
+	if (!pctrl->soc->dir_conn || !pctrl->n_dir_conns)
+		return -EINVAL;
+
+	for (i = 1; i <= pctrl->n_dir_conns; i++) {
 		dc = &pctrl->soc->dir_conn[i];
 		if (dc->gpio == irqd->hwirq)
 			return dc->irq;
@@ -1137,10 +1140,10 @@ static void configure_tlmm_dc_polarity(struct irq_data *d,
 		 */
 		raw_spin_lock_irqsave(&pctrl->lock, flags);
 		g = &pctrl->soc->groups[d->hwirq];
-		val = readl_relaxed(msm_pinctrl_data->regs[g->tile] +
+		val = readl_relaxed(pctrl->regs[g->tile] +
 						g->dir_conn_reg + (offset * 4));
 		val |= polarity << 8;
-		writel_relaxed(val, msm_pinctrl_data->regs[g->tile] +
+		writel_relaxed(val, pctrl->regs[g->tile] +
 						g->dir_conn_reg + (offset * 4));
 		raw_spin_unlock_irqrestore(&pctrl->lock, flags);
 	}
@@ -2100,7 +2103,8 @@ int msm_gpio_mpm_wake_set(unsigned int gpio, bool enable)
 	raw_spin_lock_irqsave(&msm_pinctrl_data->lock, flags);
 
 	intr_cfg = msm_readl_intr_cfg(msm_pinctrl_data, g);
-	if (intr_cfg & BIT(g->intr_wakeup_present_bit)) {
+	if (g->intr_wakeup_present_bit &&
+	    (intr_cfg & BIT(g->intr_wakeup_present_bit))) {
 		if (enable)
 			intr_cfg |= BIT(g->intr_wakeup_enable_bit);
 		else

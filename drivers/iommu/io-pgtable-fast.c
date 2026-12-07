@@ -616,7 +616,10 @@ av8l_fast_alloc_pgtable(struct io_pgtable_cfg *cfg, void *cookie)
 
 	/* TCR */
 	if (cfg->coherent_walk) {
-		tcr->sh = AV8L_FAST_TCR_SH_IS;
+		if (cfg->quirks & IO_PGTABLE_QUIRK_QCOM_OSH_FOR_IOMMU_CACHE)
+			tcr->sh = AV8L_FAST_TCR_SH_OS;
+		else
+			tcr->sh = AV8L_FAST_TCR_SH_IS;
 		if (cfg->quirks & IO_PGTABLE_QUIRK_QCOM_TCR_IRGN_NC)
 			tcr->irgn = AV8L_FAST_TCR_RGN_NC;
 		else
