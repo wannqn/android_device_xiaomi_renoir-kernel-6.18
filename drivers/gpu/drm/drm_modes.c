@@ -1648,13 +1648,16 @@ bool drm_mode_equal_no_clocks_no_stereo(const struct drm_display_mode *mode1,
 }
 EXPORT_SYMBOL(drm_mode_equal_no_clocks_no_stereo);
 
+/* Legacy QCOM panel mode flags expected by Lahaina/Shima SDM (5.4 UAPI) */
+#define DRM_MODE_FLAG_QCOM_PANEL_MASK	((1U << 29) | (1U << 30))
+
 static enum drm_mode_status
 drm_mode_validate_basic(const struct drm_display_mode *mode)
 {
 	if (mode->type & ~DRM_MODE_TYPE_ALL)
 		return MODE_BAD;
 
-	if (mode->flags & ~DRM_MODE_FLAG_ALL)
+	if (mode->flags & ~(DRM_MODE_FLAG_ALL | DRM_MODE_FLAG_QCOM_PANEL_MASK))
 		return MODE_BAD;
 
 	if ((mode->flags & DRM_MODE_FLAG_3D_MASK) > DRM_MODE_FLAG_3D_MAX)
