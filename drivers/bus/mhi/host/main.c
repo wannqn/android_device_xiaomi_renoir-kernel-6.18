@@ -169,6 +169,30 @@ enum mhi_state mhi_get_mhi_state(struct mhi_controller *mhi_cntrl)
 }
 EXPORT_SYMBOL_GPL(mhi_get_mhi_state);
 
+bool mhi_is_active_for_reg_access(struct mhi_controller *mhi_cntrl)
+{
+	unsigned long flags;
+	enum mhi_state dev_state;
+	enum mhi_pm_state pm_state;
+
+	if (!mhi_cntrl)
+		return false;
+
+	read_lock_irqsave(&mhi_cntrl->pm_lock, flags);
+	dev_state = mhi_cntrl->dev_state;
+	pm_state = mhi_cntrl->pm_state;
+	read_unlock_irqrestore(&mhi_cntrl->pm_lock, flags);
+
+	if (!MHI_REG_ACCESS_VALID(pm_state))
+		return false;
+	if (dev_state == MHI_STATE_M3 || dev_state == MHI_STATE_M3_FAST ||
+	    dev_state == MHI_STATE_RESET)
+		return false;
+
+	return true;
+}
+EXPORT_SYMBOL_GPL(mhi_is_active_for_reg_access);
+
 void mhi_soc_reset(struct mhi_controller *mhi_cntrl)
 {
 	int __maybe_unused ret;

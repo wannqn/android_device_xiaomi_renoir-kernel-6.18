@@ -11964,22 +11964,15 @@ static int msm_pcie_drv_suspend(struct msm_pcie_dev_t *pcie_dev,
 		if (clk_info->hdl && !clk_info->suppressible)
 			clk_disable_unprepare(clk_info->hdl);
 
-	/* enable L1ss sleep if client allows it */
-	if (!pcie_dev->l1ss_sleep_disable &&
-		!(options & MSM_PCIE_CONFIG_NO_L1SS_TO))
-		msm_pcie_drv_send_rpmsg(pcie_dev,
-					&drv_info->drv_enable_l1ss_sleep);
-
 	if (pcie_dev->pcie_sm)
 		ret = msm_pcie_icc_vote(pcie_dev, pcie_dev->current_link_speed,
 				pcie_dev->current_link_width, true);
 	else
 		ret = msm_pcie_icc_vote(pcie_dev, 0, 0, true);
-	if (ret) {
-		mutex_unlock(&pcie_dev->setup_lock);
-		mutex_unlock(&pcie_dev->recovery_lock);
-		return ret;
-	}
+	if (ret)
+		PCIE_ERR(pcie_dev,
+			"PCIe: RC%d: failed to remove ICC path vote. ret %d.\n",
+			pcie_dev->rc_idx, ret);
 
 	if (!pcie_dev->gdsc_clk_drv_ss_nonvotable) {
 		msm_pcie_genpd_gdsc_disable(pcie_dev, pcie_dev->gdsc_pd_core);
@@ -11989,6 +11982,12 @@ static int msm_pcie_drv_suspend(struct msm_pcie_dev_t *pcie_dev,
 	}
 
 	msm_pcie_vreg_deinit(pcie_dev);
+
+	/* enable L1ss sleep if client allows it */
+	if (!pcie_dev->l1ss_sleep_disable &&
+		!(options & MSM_PCIE_CONFIG_NO_L1SS_TO))
+		msm_pcie_drv_send_rpmsg(pcie_dev,
+					&drv_info->drv_enable_l1ss_sleep);
 
 	mutex_unlock(&pcie_dev->setup_lock);
 	mutex_unlock(&pcie_dev->recovery_lock);

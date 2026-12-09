@@ -5,6 +5,7 @@
  */
 #include <linux/module.h>
 #include <linux/netlink.h>
+#include <linux/pm_wakeup.h>
 #include <linux/qrtr.h>
 #include <linux/termios.h>	/* For TIOCINQ/OUTQ */
 #include <linux/spinlock.h>
@@ -137,6 +138,7 @@ struct qrtr_node {
 
 	struct sk_buff_head rx_queue;
 	struct list_head item;
+	struct wakeup_source *ws;
 };
 
 /**
@@ -196,6 +198,7 @@ static void __qrtr_node_release(struct kref *kref)
 	xa_for_each(&node->qrtr_tx_flow, index, flow)
 		kfree(flow);
 	xa_destroy(&node->qrtr_tx_flow);
+	wakeup_source_unregister(node->ws);
 	kfree(node);
 }
 
@@ -535,6 +538,9 @@ int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len)
 			goto err;
 		}
 
+		if (node->ws)
+			pm_wakeup_ws_event(node->ws, 500, true);
+
 		qrtr_port_put(ipc);
 	}
 
@@ -600,6 +606,7 @@ int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int nid)
 
 	xa_init(&node->qrtr_tx_flow);
 	mutex_init(&node->qrtr_tx_lock);
+	node->ws = wakeup_source_register(NULL, "qrtr_ws");
 
 	qrtr_node_assign(node, nid);
 

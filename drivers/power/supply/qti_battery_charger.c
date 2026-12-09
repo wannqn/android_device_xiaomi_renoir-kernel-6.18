@@ -859,7 +859,7 @@ static void battery_chg_schedule_batt_notify(struct battery_chg_dev *bcdev)
 	unsigned long coalesce_win = msecs_to_jiffies(BATT_NOTIFY_COALESCE_MS);
 	unsigned long warn_win = msecs_to_jiffies(BATT_NOTIFY_WARN_WINDOW_MS);
 	unsigned int win_count, coalesced;
-	bool need_schedule = false, warn = false;
+	bool warn = false;
 
 	spin_lock_irqsave(&bcdev->batt_notify_lock, flags);
 	if (!bcdev->batt_notify_window_count ||
@@ -871,7 +871,10 @@ static void battery_chg_schedule_batt_notify(struct battery_chg_dev *bcdev)
 		bcdev->batt_notify_window_count++;
 	}
 
-	if (bcdev->batt_notify_pending) {
+	if (bcdev->batt_notify_suspended) {
+		bcdev->batt_notify_resume_pending = true;
+		bcdev->batt_notify_coalesced++;
+	} else if (bcdev->batt_notify_pending) {
 		bcdev->batt_notify_coalesced++;
 	} else {
 		if (bcdev->batt_notify_seen &&
@@ -882,7 +885,7 @@ static void battery_chg_schedule_batt_notify(struct battery_chg_dev *bcdev)
 			delay = 0;
 		}
 		bcdev->batt_notify_pending = true;
-		need_schedule = true;
+		schedule_delayed_work(&bcdev->batt_notify_work, delay);
 	}
 
 	win_count = bcdev->batt_notify_window_count;
@@ -895,9 +898,6 @@ static void battery_chg_schedule_batt_notify(struct battery_chg_dev *bcdev)
 		pr_warn_ratelimited("ADSP battery notify storm: %u events in <=%u ms (coalesced %u, health=%u)\n",
 				    win_count, BATT_NOTIFY_WARN_WINDOW_MS, coalesced,
 				    READ_ONCE(bcdev->psy_list[PSY_TYPE_BATTERY].prop[BATT_HEALTH]));
-
-	if (need_schedule)
-		schedule_delayed_work(&bcdev->batt_notify_work, delay);
 }
 
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
@@ -3339,10 +3339,56 @@ static const struct of_device_id battery_chg_match_table[] = {
 	{}
 };
 
+static int battery_chg_suspend(struct device *dev)
+{
+	struct battery_chg_dev *bcdev = dev_get_drvdata(dev);
+	unsigned long flags;
+
+	spin_lock_irqsave(&bcdev->batt_notify_lock, flags);
+	bcdev->batt_notify_suspended = true;
+	if (bcdev->batt_notify_pending) {
+		bcdev->batt_notify_pending = false;
+		bcdev->batt_notify_resume_pending = true;
+	}
+	spin_unlock_irqrestore(&bcdev->batt_notify_lock, flags);
+
+	cancel_delayed_work_sync(&bcdev->batt_notify_work);
+	return 0;
+}
+
+static int battery_chg_resume(struct device *dev)
+{
+	struct battery_chg_dev *bcdev = dev_get_drvdata(dev);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	unsigned long flags;
+	bool notify_now;
+
+	spin_lock_irqsave(&bcdev->batt_notify_lock, flags);
+	bcdev->batt_notify_suspended = false;
+	notify_now = bcdev->batt_notify_resume_pending;
+	bcdev->batt_notify_resume_pending = false;
+	if (notify_now) {
+		bcdev->batt_notify_seen = true;
+		bcdev->last_batt_notify_jiffies = jiffies;
+	}
+	spin_unlock_irqrestore(&bcdev->batt_notify_lock, flags);
+
+	if (notify_now && pst->psy)
+		power_supply_changed(pst->psy);
+
+	return 0;
+}
+
+static const struct dev_pm_ops battery_chg_pm_ops = {
+	.suspend = battery_chg_suspend,
+	.resume = battery_chg_resume,
+};
+
 static struct platform_driver battery_chg_driver = {
 	.driver = {
 		.name = "qti_battery_charger",
 		.of_match_table = battery_chg_match_table,
+		.pm = &battery_chg_pm_ops,
 	},
 	.probe = battery_chg_probe,
 	.remove = battery_chg_remove,

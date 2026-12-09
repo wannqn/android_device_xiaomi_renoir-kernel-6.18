@@ -790,6 +790,7 @@ enum mhi_ee_type mhi_get_exec_env(struct mhi_controller *mhi_cntrl);
  * @mhi_cntrl: MHI controller
  */
 enum mhi_state mhi_get_mhi_state(struct mhi_controller *mhi_cntrl);
+bool mhi_is_active_for_reg_access(struct mhi_controller *mhi_cntrl);
 
 /**
  * mhi_soc_reset - Trigger a device reset. This can be used as a last resort

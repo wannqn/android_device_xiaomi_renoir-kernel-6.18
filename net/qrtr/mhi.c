@@ -166,14 +166,14 @@ MODULE_DEVICE_TABLE(mhi, qcom_mhi_qrtr_id_table);
 static int __maybe_unused qcom_mhi_qrtr_pm_suspend_late(struct device *dev)
 {
 	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
-	enum mhi_state state = mhi_dev->mhi_cntrl->dev_state;
+	enum mhi_state state;
 
 	/*
-	 * If the MHI controller already transitioned to M3/M3_FAST during
-	 * system suspend (e.g. cnss2 + pci-msm DRV/D3Cold where PCIe clocks
-	 * and GDSC are already powered down), avoid touching MHI MMIO regs.
+	 * If MHI is already in M3/M3_FAST/RESET or register access is invalid
+	 * (e.g. cnss2 + pci-msm DRV/D3Cold, power_down_keep_dev, or linkdown),
+	 * avoid touching unclocked PCIe BAR0 MHI MMIO registers.
 	 */
-	if (state == MHI_STATE_M3 || state == MHI_STATE_M3_FAST)
+	if (!mhi_is_active_for_reg_access(mhi_dev->mhi_cntrl))
 		return 0;
 
 	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
@@ -192,10 +192,10 @@ static int __maybe_unused qcom_mhi_qrtr_pm_suspend_late(struct device *dev)
 static int __maybe_unused qcom_mhi_qrtr_pm_resume_early(struct device *dev)
 {
 	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
-	enum mhi_state state = mhi_dev->mhi_cntrl->dev_state;
+	enum mhi_state state;
 	int rc;
 
-	if (state == MHI_STATE_M3 || state == MHI_STATE_M3_FAST)
+	if (!mhi_is_active_for_reg_access(mhi_dev->mhi_cntrl))
 		return 0;
 
 	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
