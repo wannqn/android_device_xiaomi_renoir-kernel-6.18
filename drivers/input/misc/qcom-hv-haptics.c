@@ -3535,7 +3535,8 @@ static int haptics_upload_effect(struct input_dev *dev,
 		}
 	}
 	if (effect->type == FF_CONSTANT && length_ms > 0)
-		schedule_delayed_work(&chip->stop_work, msecs_to_jiffies(length_ms));
+		mod_delayed_work(system_wq, &chip->stop_work,
+				 msecs_to_jiffies(length_ms));
 
 	return 0;
 
@@ -7055,6 +7056,9 @@ static void haptics_remove(struct platform_device *pdev)
 	class_unregister(&chip->hap_class);
 	haptics_remove_debugfs(chip);
 	input_unregister_device(chip->input_dev);
+	cancel_delayed_work_sync(&chip->stop_work);
+	cancel_delayed_work_sync(&chip->hbst_off_work);
+	cancel_work_sync(&chip->set_gain_work);
 	dev_set_drvdata(chip->dev, NULL);
 }
 
@@ -7100,6 +7104,7 @@ static int haptics_suspend_config(struct device *dev)
 	struct haptics_play_info *play = &chip->play;
 	int rc;
 
+	cancel_delayed_work_sync(&chip->stop_work);
 	mutex_lock(&play->lock);
 	if ((play->pattern_src == FIFO) &&
 			atomic_read(&play->fifo_status.is_busy)) {

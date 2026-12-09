@@ -11,7 +11,6 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/module.h>
-#include <linux/panic_notifier.h>
 #include <linux/reboot.h>
 #include <linux/pm.h>
 #include <linux/of_address.h>
@@ -20,10 +19,7 @@
 struct qcom_reboot_reason {
 	struct device *dev;
 	struct notifier_block reboot_nb;
-	struct notifier_block panic_nb;
-	struct notifier_block restart_nb;
 	struct nvmem_cell *nvmem_cell;
-	bool in_panic;
 };
 
 struct poweroff_reason {
@@ -43,7 +39,6 @@ static struct poweroff_reason reasons[] = {
 	{}
 };
 
-#define RESTART_REASON_PANIC	6
 #define RESTART_REASON_NORMAL	7
 
 static int qcom_reboot_reason_reboot(struct notifier_block *this,
@@ -75,35 +70,6 @@ static int qcom_reboot_reason_reboot(struct notifier_block *this,
 	return NOTIFY_OK;
 }
 
-static int panic_prep_restart(struct notifier_block *this,
-			      unsigned long event, void *ptr)
-{
-	struct qcom_reboot_reason *reboot = container_of(this,
-		struct qcom_reboot_reason, panic_nb);
-
-	/*
-	 * Defer the nvmem write until restart_handler (after kmsg_dump) so we
-	 * never call kzalloc(GFP_KERNEL)/SPMI in atomic panic context before
-	 * ramoops/pstore has captured the crash log.
-	 */
-	reboot->in_panic = true;
-	return NOTIFY_DONE;
-}
-
-static int qcom_reboot_reason_restart(struct notifier_block *this,
-				      unsigned long action, void *data)
-{
-	struct qcom_reboot_reason *reboot = container_of(this,
-		struct qcom_reboot_reason, restart_nb);
-
-	if (reboot->in_panic) {
-		nvmem_cell_write(reboot->nvmem_cell,
-				 &reasons[RESTART_REASON_PANIC].pon_reason,
-				 sizeof(reasons[RESTART_REASON_PANIC].pon_reason));
-	}
-	return NOTIFY_DONE;
-}
-
 static int qcom_reboot_reason_probe(struct platform_device *pdev)
 {
 	struct qcom_reboot_reason *reboot;
@@ -123,14 +89,6 @@ static int qcom_reboot_reason_probe(struct platform_device *pdev)
 	reboot->reboot_nb.priority = 255;
 	register_reboot_notifier(&reboot->reboot_nb);
 
-	reboot->panic_nb.notifier_call = panic_prep_restart;
-	reboot->panic_nb.priority = INT_MAX;
-	atomic_notifier_chain_register(&panic_notifier_list, &reboot->panic_nb);
-
-	reboot->restart_nb.notifier_call = qcom_reboot_reason_restart;
-	reboot->restart_nb.priority = 135;
-	register_restart_handler(&reboot->restart_nb);
-
 	platform_set_drvdata(pdev, reboot);
 
 	return 0;
@@ -140,8 +98,6 @@ static void qcom_reboot_reason_remove(struct platform_device *pdev)
 {
 	struct qcom_reboot_reason *reboot = platform_get_drvdata(pdev);
 
-	unregister_restart_handler(&reboot->restart_nb);
-	atomic_notifier_chain_unregister(&panic_notifier_list, &reboot->panic_nb);
 	unregister_reboot_notifier(&reboot->reboot_nb);
 }
 

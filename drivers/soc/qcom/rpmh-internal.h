@@ -95,7 +95,7 @@ struct rpmh_request {
 	const struct device *dev;
 };
 
-#define MAX_BATCH_REQUESTS	8
+#define MAX_BATCH_REQUESTS	16
 
 /**
  * struct rpmh_ctrlr: our representation of the controller

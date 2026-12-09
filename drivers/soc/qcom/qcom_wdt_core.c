@@ -223,6 +223,7 @@ int qcom_wdt_pet_suspend(struct device *dev)
 			return ret;
 		}
 		wdog_data->enabled = false;
+		wdog_data->suspended_disabled = true;
 	}
 	wdog_data->last_pet = sched_clock();
 	mutex_unlock(&wdog_data->disable_lock);
@@ -252,7 +253,7 @@ int qcom_wdt_pet_resume(struct device *dev)
 
 	val = BIT(EN);
 	mutex_lock(&wdog_data->disable_lock);
-	if (!wdog_data->enabled) {
+	if (!wdog_data->enabled && wdog_data->suspended_disabled) {
 		if (wdog_data->wakeup_irq_enable) {
 			if (wdog_data->hibernate ||
 			    (pm_suspend_target_state == PM_SUSPEND_MEM) ||
@@ -269,8 +270,10 @@ int qcom_wdt_pet_resume(struct device *dev)
 			dev_err(wdog_data->dev,
 				"Failed to re-enable WDT on resume (ret=%d)\n",
 				ret);
-		else
+		else {
 			wdog_data->enabled = true;
+			wdog_data->suspended_disabled = false;
+		}
 	}
 	if (wdog_data->enabled) {
 		wdog_data->ops->reset_wdt(wdog_data);
@@ -278,16 +281,22 @@ int qcom_wdt_pet_resume(struct device *dev)
 	}
 	mutex_unlock(&wdog_data->disable_lock);
 
-	if (wdog_data->user_pet_enabled) {
-		delay_time = msecs_to_jiffies(wdog_data->bark_time + 3 * 1000);
-		mod_timer(&wdog_data->user_pet_timer, jiffies + delay_time);
-	}
+	if (wdog_data->enabled) {
+		if (wdog_data->user_pet_enabled) {
+			delay_time = msecs_to_jiffies(wdog_data->bark_time + 3 * 1000);
+			mod_timer(&wdog_data->user_pet_timer, jiffies + delay_time);
+		}
 
-	delay_time = msecs_to_jiffies(wdog_data->pet_time);
-	spin_lock(&wdog_data->freeze_lock);
-	wdog_data->freeze_in_progress = false;
-	mod_timer(&wdog_data->pet_timer, jiffies + delay_time);
-	spin_unlock(&wdog_data->freeze_lock);
+		delay_time = msecs_to_jiffies(wdog_data->pet_time);
+		spin_lock(&wdog_data->freeze_lock);
+		wdog_data->freeze_in_progress = false;
+		mod_timer(&wdog_data->pet_timer, jiffies + delay_time);
+		spin_unlock(&wdog_data->freeze_lock);
+	} else {
+		spin_lock(&wdog_data->freeze_lock);
+		wdog_data->freeze_in_progress = false;
+		spin_unlock(&wdog_data->freeze_lock);
+	}
 	return 0;
 }
 EXPORT_SYMBOL(qcom_wdt_pet_resume);

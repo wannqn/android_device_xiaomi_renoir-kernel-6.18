@@ -517,6 +517,7 @@ struct thermal_zone_device *devm_thermal_of_zone_register(struct device *dev, in
 	 */
 	extra_ops = *ops;
 	extra_ops.set_trips = NULL;
+	extra_ops.set_trip_temp = NULL;
 
 	while (1) {
 		struct thermal_zone_device **extra_ptr, *extra_tzd;

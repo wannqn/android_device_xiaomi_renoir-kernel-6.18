@@ -373,6 +373,7 @@ static ssize_t set_cpu_min_freq(struct kobject *kobj,
 	char *tmp, *p, *tok;
 	struct cpu_status *i_cpu_stats;
 	struct freq_qos_request *req;
+	cpumask_t limit_mask;
 	bool boosted = false;
 	int ret = 0;
 
@@ -399,7 +400,7 @@ static ssize_t set_cpu_min_freq(struct kobject *kobj,
 		return -EINVAL;
 	}
 
-	cpumask_clear(limit_mask_min);
+	cpumask_clear(&limit_mask);
 	while ((tok = strsep(&p, " \t")) != NULL) {
 		if (!*tok)
 			continue;
@@ -416,7 +417,7 @@ static ssize_t set_cpu_min_freq(struct kobject *kobj,
 			i_cpu_stats->min = smart_min_freq(cpu, val);
 			if (i_cpu_stats->min)
 				boosted = true;
-			cpumask_set_cpu(cpu, limit_mask_min);
+			cpumask_set_cpu(cpu, &limit_mask);
 		}
 	}
 	kfree(tmp);
@@ -429,7 +430,7 @@ static ssize_t set_cpu_min_freq(struct kobject *kobj,
 	 * in the cluster
 	 */
 	cpus_read_lock();
-	for_each_cpu(i, limit_mask_min) {
+	for_each_cpu(i, &limit_mask) {
 		i_cpu_stats = &per_cpu(msm_perf_cpu_stats, i);
 
 		req = &per_cpu(qos_req_min, i);
@@ -475,6 +476,7 @@ static ssize_t set_cpu_max_freq(struct kobject *kobj,
 	char *tmp, *p, *tok;
 	struct cpu_status *i_cpu_stats;
 	struct freq_qos_request *req;
+	cpumask_t limit_mask;
 	int ret = 0;
 
 	mutex_lock(&freq_pmqos_lock);
@@ -500,7 +502,7 @@ static ssize_t set_cpu_max_freq(struct kobject *kobj,
 		return -EINVAL;
 	}
 
-	cpumask_clear(limit_mask_max);
+	cpumask_clear(&limit_mask);
 	while ((tok = strsep(&p, " \t")) != NULL) {
 		if (!*tok)
 			continue;
@@ -516,13 +518,13 @@ static ssize_t set_cpu_max_freq(struct kobject *kobj,
 
 			i_cpu_stats->max = min_t(uint, val,
 							(unsigned int)FREQ_QOS_MAX_DEFAULT_VALUE);
-			cpumask_set_cpu(cpu, limit_mask_max);
+			cpumask_set_cpu(cpu, &limit_mask);
 		}
 	}
 	kfree(tmp);
 
 	cpus_read_lock();
-	for_each_cpu(i, limit_mask_max) {
+	for_each_cpu(i, &limit_mask) {
 		i_cpu_stats = &per_cpu(msm_perf_cpu_stats, i);
 
 		req = &per_cpu(qos_req_max, i);

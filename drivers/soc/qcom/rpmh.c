@@ -347,6 +347,8 @@ int rpmh_write_batch(const struct device *dev, enum rpmh_state state,
 		count++;
 
 	if (state != RPMH_ACTIVE_ONLY_STATE) {
+		if ((unsigned int)state >= RPMH_ACTIVE_ONLY_STATE)
+			return -EINVAL;
 		if (count > MAX_BATCH_REQUESTS) {
 			pr_err("RPMH batch count %u exceeds max %u\n",
 			       count, MAX_BATCH_REQUESTS);

@@ -39,7 +39,7 @@ static_assert(LZ4_STREAM_MINSIZE == LZ4_MEM_COMPRESS);
  */
 static bool lz4_wrkmem_misaligned(const void *wrkmem)
 {
-	return WARN_ON_ONCE(!LZ4_isAligned(wrkmem, LZ4_stream_t_alignment()));
+	return WARN_ON_ONCE(!wrkmem || !LZ4_isAligned(wrkmem, LZ4_stream_t_alignment()));
 }
 
 int LZ4_compress_fast(const char *source, char *dest, int inputSize,

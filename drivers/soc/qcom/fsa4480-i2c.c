@@ -424,7 +424,6 @@ static int fsa4480_probe(struct i2c_client *i2c)
 	devm_regmap_qti_debugfs_register(fsa_priv->dev, fsa_priv->regmap);
 
 	mutex_init(&fsa_priv->notification_lock);
-	i2c_set_clientdata(i2c, fsa_priv);
 	INIT_WORK(&fsa_priv->usbc_analog_work,
 		  fsa4480_usbc_analog_work_fn);
 	BLOCKING_INIT_NOTIFIER_HEAD(&fsa_priv->fsa4480_notifier);
@@ -443,7 +442,7 @@ static int fsa4480_probe(struct i2c_client *i2c)
 		if (IS_ERR(fsa_priv->mux)) {
 			rc = dev_err_probe(fsa_priv->dev, PTR_ERR(fsa_priv->mux),
 				"failed to register typec mux\n");
-			goto err_data;
+			goto err_wakeup;
 		}
 	} else {
 		fsa_priv->use_powersupply = 1;
@@ -455,12 +454,13 @@ static int fsa4480_probe(struct i2c_client *i2c)
 			dev_err(fsa_priv->dev,
 				"%s: could not get USB psy info: %d\n",
 				__func__, rc);
-			goto err_data;
+			goto err_wakeup;
 		}
 
 		fsa_priv->iio_ch = iio_channel_get(fsa_priv->dev, "typec_mode");
 		if (IS_ERR(fsa_priv->iio_ch)) {
 			rc = PTR_ERR(fsa_priv->iio_ch);
+			fsa_priv->iio_ch = NULL;
 			dev_err(fsa_priv->dev,
 				"%s: iio_channel_get failed for typec_mode\n",
 				__func__);
@@ -471,17 +471,23 @@ static int fsa4480_probe(struct i2c_client *i2c)
 			dev_err(fsa_priv->dev,
 				"%s: power supply reg failed: %d\n",
 			__func__, rc);
-			goto err_supply;
+			goto err_iio;
 		}
 	}
 
+	i2c_set_clientdata(i2c, fsa_priv);
 	register_otherkobj_under_mmsysfs(MM_HW_AS,
 					 MM_HARDWARE_SYSFS_AUDIOSWITCH_FOLDER);
 
 	return 0;
 
+err_iio:
+	if (fsa_priv->iio_ch)
+		iio_channel_release(fsa_priv->iio_ch);
 err_supply:
 	power_supply_put(fsa_priv->usb_psy);
+err_wakeup:
+	device_init_wakeup(fsa_priv->dev, false);
 err_data:
 	return rc;
 }
@@ -496,13 +502,16 @@ static void fsa4480_remove(struct i2c_client *i2c)
 	if (fsa_priv->use_powersupply) {
 		/* deregister from PMI */
 		power_supply_unreg_notifier(&fsa_priv->nb);
+		if (fsa_priv->iio_ch)
+			iio_channel_release(fsa_priv->iio_ch);
 		power_supply_put(fsa_priv->usb_psy);
 	} else {
 		typec_mux_unregister(fsa_priv->mux);
 	}
-	fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
 	cancel_work_sync(&fsa_priv->usbc_analog_work);
+	fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
 	pm_relax(fsa_priv->dev);
+	device_init_wakeup(fsa_priv->dev, false);
 	mutex_destroy(&fsa_priv->notification_lock);
 	dev_set_drvdata(&i2c->dev, NULL);
 }

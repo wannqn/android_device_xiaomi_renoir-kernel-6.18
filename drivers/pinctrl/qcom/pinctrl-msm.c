@@ -2115,6 +2115,9 @@ int msm_gpio_mpm_wake_set(unsigned int gpio, bool enable)
 		goto exit;
 	}
 
+	if (g->wake_bit == -1)
+		goto exit;
+
 	val = readl_relaxed(msm_pinctrl_data->regs[g->tile] + g->wake_reg);
 	if (enable)
 		val |= BIT(g->wake_bit);
