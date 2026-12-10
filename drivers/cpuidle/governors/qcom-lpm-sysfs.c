@@ -84,10 +84,12 @@ void remove_cluster_sysfs_nodes(struct lpm_cluster *cluster)
 	for (i = 0; i < genpd->state_count; i++) {
 		struct qcom_cluster_node *d = cluster->dev_node[i];
 
-		kobject_put(d->kobj);
+		if (d && d->kobj)
+			kobject_put(d->kobj);
 	}
 
-	kobject_put(kobj);
+	if (kobj)
+		kobject_put(kobj);
 }
 
 int create_cluster_sysfs_nodes(struct lpm_cluster *cluster)
@@ -114,7 +116,7 @@ int create_cluster_sysfs_nodes(struct lpm_cluster *cluster)
 
 		d->state_idx = i;
 		d->cluster = cluster;
-		scnprintf(name, PAGE_SIZE, "D%u", i);
+		scnprintf(name, sizeof(name), "D%u", i);
 		d->kobj = kobject_create_and_add(name, cluster->dev_kobj);
 		if (!d->kobj) {
 			kobject_put(cluster->dev_kobj);

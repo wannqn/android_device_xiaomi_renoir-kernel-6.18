@@ -21,7 +21,7 @@
 #include <linux/tick.h>
 #include <linux/time64.h>
 
-#if defined(_TRACE_HOOK_PM_DOMAIN_H)
+#if IS_ENABLED(CONFIG_ANDROID_VENDOR_HOOKS)
 #include <trace/hooks/pm_domain.h>
 #endif
 
@@ -403,7 +403,8 @@ static int cluster_power_cb(struct notifier_block *nb,
 
 	switch (action) {
 	case GENPD_NOTIFY_ON:
-		trace_cluster_exit(raw_smp_processor_id(), pd->state_idx, *suspend_param);
+		trace_cluster_exit(raw_smp_processor_id(), pd->state_idx,
+				   suspend_param ? *suspend_param : 0);
 		if (cluster_gov->genpd->suspended_count != 0)
 			break;
 
@@ -439,6 +440,8 @@ static int cluster_power_cb(struct notifier_block *nb,
 						return NOTIFY_BAD;
 					}
 					spin_unlock_irqrestore(&cpu_gov->lock, flags);
+				} else {
+					return NOTIFY_BAD;
 				}
 			}
 		}
@@ -454,7 +457,8 @@ static int cluster_power_cb(struct notifier_block *nb,
 
 		break;
 	case GENPD_NOTIFY_OFF:
-		trace_cluster_enter(raw_smp_processor_id(), pd->state_idx, *suspend_param);
+		trace_cluster_enter(raw_smp_processor_id(), pd->state_idx,
+				    suspend_param ? *suspend_param : 0);
 		break;
 	default:
 		break;
@@ -717,20 +721,30 @@ static int lpm_cluster_gov_probe(struct platform_device *pdev)
 	cluster_gov->need_timer_requeue = false;
 	cluster_gov->restrict_idx = -1;
 	cluster_gov->timer_cpu = -1;
+	if (!pdev->dev.pm_domain)
+		return -ENODEV;
+
+	cluster_gov->genpd = pd_to_genpd(pdev->dev.pm_domain);
+	if (cluster_gov->genpd->state_count > MAX_CLUSTER_STATES)
+		return -EINVAL;
+
 	pm_runtime_enable(&pdev->dev);
 	hrtimer_setup(&cluster_gov->histtimer, clusttimer_fn, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	cluster_gov->genpd = pd_to_genpd(cluster_gov->dev->pm_domain);
 	cluster_gov->genpd_nb.notifier_call = cluster_power_cb;
 	cluster_gov->genpd_nb.priority = INT_MAX;
 	cluster_gov->genpd->flags |= GENPD_FLAG_MIN_RESIDENCY;
 	ret = dev_pm_genpd_add_notifier(cluster_gov->dev,
 					&cluster_gov->genpd_nb);
 	if (ret) {
+		cluster_gov->genpd->flags &= ~GENPD_FLAG_MIN_RESIDENCY;
 		pm_runtime_disable(&pdev->dev);
 		return ret;
 	}
 
-	if (create_cluster_sysfs_nodes(cluster_gov)) {
+	ret = create_cluster_sysfs_nodes(cluster_gov);
+	if (ret) {
+		dev_pm_genpd_remove_notifier(cluster_gov->dev);
+		cluster_gov->genpd->flags &= ~GENPD_FLAG_MIN_RESIDENCY;
 		pm_runtime_disable(&pdev->dev);
 		return ret;
 	}
@@ -802,10 +816,13 @@ static int lpm_cluster_gov_probe(struct platform_device *pdev)
 	return 0;
 
 cleanup_attrs:
-	cleanup_cluster_attrs(cluster_gov, i);
-	pm_runtime_disable(&pdev->dev);
-	dev_pm_genpd_remove_notifier(cluster_gov->dev);
+	cluster_gov->initialized = false;
 	list_del(&cluster_gov->list);
+	cleanup_cluster_attrs(cluster_gov, i);
+	remove_cluster_sysfs_nodes(cluster_gov);
+	dev_pm_genpd_remove_notifier(cluster_gov->dev);
+	cluster_gov->genpd->flags &= ~GENPD_FLAG_MIN_RESIDENCY;
+	pm_runtime_disable(&pdev->dev);
 	return ret;
 }
 

@@ -62,7 +62,7 @@ bool premature_ext_disabled;
 bool cluster_bias_disabled;
 bool bias_disabled;
 bool prediction_disabled;
-bool sleep_disabled = true;
+bool sleep_disabled = false;
 
 static bool suspend_in_progress;
 static bool traces_registered;
@@ -589,7 +589,7 @@ static void ipi_raise(void *ignore, const struct cpumask *mask, const char *unus
 	for_each_cpu(cpu, mask) {
 		cpu_gov = &(per_cpu(lpm_cpu_data, cpu));
 		if (!cpu_gov->enable)
-			return;
+			continue;
 
 		if (spin_trylock_irqsave(&cpu_gov->lock, flags)) {
 			cpu_gov->ipi_pending = true;

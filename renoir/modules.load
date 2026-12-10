@@ -162,6 +162,7 @@ qcom_logbuf_boot_log.ko
 qcom_logbuf_vendor_hooks.ko
 qcom_ramdump.ko
 qcom_stats.ko
+qcom_lpm.ko
 qcom_va_minidump.ko
 qfprom-sys.ko
 qmi_helpers.ko
