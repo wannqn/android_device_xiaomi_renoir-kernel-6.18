@@ -2685,6 +2685,8 @@ static int alpha_pll_lucid_5lpe_enable(struct clk_hw *hw)
 	ret = trion_pll_is_enabled(pll, pll->clkr.regmap);
 	if (ret < 0)
 		return ret;
+	else if (ret)
+		return 0;
 
 	ret = regmap_update_bits(pll->clkr.regmap, PLL_MODE(pll), PLL_RESET_N, PLL_RESET_N);
 	if (ret)
@@ -2757,6 +2759,17 @@ static int alpha_pll_lucid_5lpe_prepare(struct clk_hw *hw)
 	regmap_read(pll->clkr.regmap, PLL_MODE(pll), &val);
 	if (val & LUCID_5LPE_PCAL_DONE)
 		return 0;
+
+	if (pll->config) {
+		/*
+		 * Reconfigure the PLL if CAL_L_VAL is 0 (clock controller
+		 * registers were reset across CX power collapse).
+		 */
+		regmap_read(pll->clkr.regmap, PLL_CAL_L_VAL(pll), &val);
+		if (!val)
+			clk_lucid_5lpe_pll_configure(pll, pll->clkr.regmap,
+						     pll->config);
+	}
 
 	p = clk_hw_get_parent(hw);
 	if (!p)

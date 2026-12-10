@@ -559,7 +559,7 @@ static void enable_tcs_irq(struct rsc_drv *drv, int tcs_id, bool enable)
 static irqreturn_t tcs_tx_done(int irq, void *p)
 {
 	struct rsc_drv *drv = p;
-	int i, ch;
+	int i, ch = 0;
 	unsigned long irq_status;
 	const struct tcs_request *req;
 
@@ -588,7 +588,8 @@ static irqreturn_t tcs_tx_done(int irq, void *p)
 		 * spammed with interrupts coming when the solver
 		 * sends its wake votes.
 		 */
-		if (!drv->ch[ch].tcs[ACTIVE_TCS].num_tcs)
+		if (ch >= 0 && ch < drv->num_channels &&
+		    !drv->ch[ch].tcs[ACTIVE_TCS].num_tcs)
 			enable_tcs_irq(drv, i, false);
 		spin_unlock(&drv->lock);
 		wake_up(&drv->tcs_wait);
@@ -1354,9 +1355,10 @@ int rpmh_rsc_switch_channel(struct rsc_drv *drv, int ch)
 int rpmh_rsc_drv_enable(struct rsc_drv *drv, bool enable)
 {
 	int ret = 0, ch;
+	unsigned long flags;
 	u32 chn_en;
 
-	spin_lock(&drv->lock);
+	spin_lock_irqsave(&drv->lock, flags);
 
 	chn_en = readl_relaxed(drv->base + drv->regs[RSC_DRV_CHN_EN]);
 	if (chn_en == enable) {
@@ -1395,7 +1397,7 @@ int rpmh_rsc_drv_enable(struct rsc_drv *drv, bool enable)
 		writel_relaxed(enable, drv->base + drv->regs[RSC_DRV_CHN_EN]);
 	}
 exit:
-	spin_unlock(&drv->lock);
+	spin_unlock_irqrestore(&drv->lock, flags);
 	trace_rpmh_drv_enable(drv, enable, ret);
 #if IS_ENABLED(CONFIG_IPC_LOGGING)
 	ipc_log_string(drv->ipc_log_ctx, "drv enable: %d ret: %d", enable, ret);

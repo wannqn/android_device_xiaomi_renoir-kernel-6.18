@@ -2569,17 +2569,28 @@ static size_t arm_smmu_unmap_pages(struct iommu_domain *domain, unsigned long io
 
 	ret = ops->unmap_pages(ops, iova, pgsize, pgcount, gather);
 	if (ret) {
+		unsigned long flags;
+		bool skip_tlb;
+
 		trace_unmap_pages(smmu_domain, iova, pgsize, pgcount);
 		smmu_trace_add(smmu_domain, iova, ret, -1);
+
+		spin_lock_irqsave(&smmu_domain->iotlb_gather_lock, flags);
+		skip_tlb = smmu_domain->skip_tlb_management;
+		spin_unlock_irqrestore(&smmu_domain->iotlb_gather_lock, flags);
+
 		/*
 		 * Bring-up: invalidate the context's TLB right away. On 6.18 an
 		 * IOVA unmapped read-only and mapped again writable kept its
 		 * stale read-only TLB entry, and dwc3 took permission faults.
+		 * Respect skip_tlb_management (e.g. KGSL GPU slumber) and check
+		 * arm_smmu_rpm_get() before touching SMMU TLB registers.
 		 */
-		if (smmu_domain->flush_ops && smmu_domain->smmu) {
-			arm_smmu_rpm_get(smmu_domain->smmu);
-			smmu_domain->flush_ops->tlb_flush_all(smmu_domain);
-			arm_smmu_rpm_put(smmu_domain->smmu);
+		if (!skip_tlb && smmu_domain->flush_ops && smmu_domain->smmu) {
+			if (arm_smmu_rpm_get(smmu_domain->smmu) >= 0) {
+				smmu_domain->flush_ops->tlb_flush_all(smmu_domain);
+				arm_smmu_rpm_put(smmu_domain->smmu);
+			}
 		}
 	}
 
