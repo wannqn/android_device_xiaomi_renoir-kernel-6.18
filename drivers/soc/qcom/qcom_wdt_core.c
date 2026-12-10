@@ -44,11 +44,18 @@ static struct msm_watchdog_data *wdog_data;
 static void qcom_wdt_dump_cpu_alive_mask(struct msm_watchdog_data *wdog_dd)
 {
 	static char alive_mask_buf[MASK_SIZE];
+	int cpu;
 
 	scnprintf(alive_mask_buf, MASK_SIZE, "%*pb1", cpumask_pr_args(
 				&wdog_dd->alive_mask));
 	dev_info(wdog_dd->dev, "cpu alive mask from last pet %s\n",
 				alive_mask_buf);
+	for_each_online_cpu(cpu) {
+		dev_info(wdog_dd->dev,
+			 "cpu%d: idle_pc=%d ping_start=%llu ping_end=%llu\n",
+			 cpu, wdog_dd->cpu_idle_pc_state[cpu],
+			 wdog_dd->ping_start[cpu], wdog_dd->ping_end[cpu]);
+	}
 }
 
 #ifdef CONFIG_QCOM_IRQ_STAT

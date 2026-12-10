@@ -375,10 +375,12 @@ static int qti_hwkm_ice_transaction(struct ice_mmio_data *mmio_data,
 
 	if (qti_hwkm_testb(mmio_data, QTI_HWKM_ICE_RG_BANK0_BANKN_IRQ_STATUS,
 			RSP_FIFO_NOT_EMPTY, ICEMEM_SLAVE)) {
+		int discard_limit = MAX_RETRIES;
+
 		while (qti_hwkm_get_reg_data(mmio_data,
 			QTI_HWKM_ICE_RG_BANK0_BANKN_STATUS,
 			RSP_FIFO_AVAILABLE_DATA, RSP_FIFO_AVAILABLE_DATA_MASK,
-			ICEMEM_SLAVE) > 0) {
+			ICEMEM_SLAVE) > 0 && --discard_limit > 0) {
 			rsp_discard = qti_hwkm_readl(mmio_data,
 				QTI_HWKM_ICE_RG_BANK0_RSP_0, ICEMEM_SLAVE);
 		}

@@ -371,10 +371,13 @@ static int qcom_ice_program_wrapped_key(struct qcom_ice *ice,
 	err = qcom_hwkm_program_key(ice->base, key, hwkm_slot,
 				data_unit_size, QCOM_SCM_ICE_CIPHER_AES_256_XTS);
 	if (err) {
+		int inv_err;
+
 		pr_err("%s: program key failed with error %d\n", __func__, err);
-		err = qcom_hwkm_invalidate_key(slot);
-		if (err)
-			pr_err("%s: invalidate key failed with error %d\n", __func__, err);
+		inv_err = qcom_hwkm_invalidate_key(slot);
+		if (inv_err)
+			pr_err("%s: invalidate key failed with error %d\n",
+			       __func__, inv_err);
 	}
 
 	return err;
