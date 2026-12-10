@@ -15,6 +15,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/io.h>
 #include <linux/platform_device.h>
+#include <linux/mutex.h>
 #include <linux/spinlock.h>
 #include <linux/delay.h>
 #include <linux/crypto.h>
@@ -37,9 +38,10 @@
 /* Maximum number of times to poll */
 #define MAX_RETRIES 20000
 
-static int retries;
+static DEFINE_MUTEX(qti_hwkm_lock);
+
 #define WAIT_UNTIL(cond)			\
-for (retries = 0; !(cond) && (retries < MAX_RETRIES); retries++)
+for (int _retries = 0; !(cond) && (_retries < MAX_RETRIES); _retries++)
 
 #define EXPECTED_UNWRAP_KEY_SIZE 68
 #define ICEMEM_SLAVE_TPKEY_VAL	0x192
@@ -229,10 +231,12 @@ static int qti_hwkm_master_transaction(struct ice_mmio_data *mmio_data,
 
 	if (qti_hwkm_testb(mmio_data_ref, QTI_HWKM_MASTER_RG_BANK2_BANKN_IRQ_STATUS,
 			RSP_FIFO_NOT_EMPTY, KM_MASTER)) {
+		int discard_limit = MAX_RETRIES;
+
 		while (qti_hwkm_get_reg_data(mmio_data_ref,
 			QTI_HWKM_MASTER_RG_BANK2_BANKN_STATUS,
 			RSP_FIFO_AVAILABLE_DATA, RSP_FIFO_AVAILABLE_DATA_MASK,
-			KM_MASTER) > 0) {
+			KM_MASTER) > 0 && --discard_limit > 0) {
 			rsp_discard = qti_hwkm_readl(mmio_data_ref,
 				QTI_HWKM_MASTER_RG_BANK2_RSP_0, KM_MASTER);
 		}
@@ -1524,9 +1528,11 @@ int qcom_hwkm_program_key(void __iomem *base,
 		return -EINVAL;
 	}
 
+	mutex_lock(&qti_hwkm_lock);
 	err = qti_hwkm_clocks(true);
 	if (err) {
 		pr_err("%s: Error enabling clocks %d\n", __func__, err);
+		mutex_unlock(&qti_hwkm_lock);
 		return err;
 	}
 
@@ -1535,6 +1541,7 @@ int qcom_hwkm_program_key(void __iomem *base,
 		if (err) {
 			pr_err("%s: Error with HWKM init %d\n", __func__, err);
 			qti_hwkm_clocks(false);
+			mutex_unlock(&qti_hwkm_lock);
 			return -EINVAL;
 		}
 		qti_hwkm_init_done = true;
@@ -1542,7 +1549,9 @@ int qcom_hwkm_program_key(void __iomem *base,
 
 	qti_hwkm_clocks(false);
 
-	return qcom_hwkm_program_key_v1(&mmio_data, key, slot, data_unit_mask, capid);
+	err = qcom_hwkm_program_key_v1(&mmio_data, key, slot, data_unit_mask, capid);
+	mutex_unlock(&qti_hwkm_lock);
+	return err;
 }
 EXPORT_SYMBOL_GPL(qcom_hwkm_program_key);
 
@@ -1550,23 +1559,37 @@ int qcom_hwkm_invalidate_key(unsigned int slot)
 {
 	int err = 0;
 
-	if (!qti_hwkm_init_done)
+	mutex_lock(&qti_hwkm_lock);
+	if (!qti_hwkm_init_done || !mmio_data_ref || !mmio_data_ref->ice_hwkm_mmio) {
+		mutex_unlock(&qti_hwkm_lock);
 		return 0;
+	}
 
 	err = qti_hwkm_clocks(true);
 	if (err) {
 		pr_err("%s: Error enabling clocks %d\n", __func__, err);
+		mutex_unlock(&qti_hwkm_lock);
 		return err;
 	}
+
+	/* If ICE power-collapsed, HWKM slave reset to legacy mode and keys are already gone */
+	if (qti_hwkm_init_required(mmio_data_ref)) {
+		qti_hwkm_clocks(false);
+		mutex_unlock(&qti_hwkm_lock);
+		return 0;
+	}
+
 	/* Clear key from ICE keyslot */
 	err = qcom_hwkm_evict_slot(KEYMANAGER_ICE_MAP_SLOT(slot), true);
 	if (err && (err != SLOT_EMPTY_ERROR)) {
 		pr_err("%s: Error clearing slot %d, err %d\n",
 			__func__, slot, err);
 		qti_hwkm_clocks(false);
+		mutex_unlock(&qti_hwkm_lock);
 		return -EINVAL;
 	}
 	qti_hwkm_clocks(false);
+	mutex_unlock(&qti_hwkm_lock);
 
 	return err;
 }
@@ -1612,10 +1635,12 @@ int qcom_hwkm_derive_raw_secret_platform(
 		return 0;
 	}
 
+	mutex_lock(&qti_hwkm_lock);
 	err_program = qti_hwkm_clocks(true);
 	if (err_program) {
 		pr_err("%s: Error enabling clocks %d\n", __func__,
 							err_program);
+		mutex_unlock(&qti_hwkm_lock);
 		return err_program;
 	}
 
@@ -1625,6 +1650,7 @@ int qcom_hwkm_derive_raw_secret_platform(
 		pr_err("%s: Error clearing GP slot %d, err %d\n",
 			__func__, GP_KEYSLOT, err_clear);
 		qti_hwkm_clocks(false);
+		mutex_unlock(&qti_hwkm_lock);
 		return -EINVAL;
 	}
 
@@ -1641,6 +1667,7 @@ int qcom_hwkm_derive_raw_secret_platform(
 		pr_err("%s: Error with key unwrap %d\n", __func__,
 							err_program);
 		qti_hwkm_clocks(false);
+		mutex_unlock(&qti_hwkm_lock);
 		return -EINVAL;
 	}
 
@@ -1650,6 +1677,7 @@ int qcom_hwkm_derive_raw_secret_platform(
 		pr_err("%s: Error clearing raw secret slot %d, err %d\n",
 			__func__, RAW_SECRET_KEYSLOT, err_clear);
 		qti_hwkm_clocks(false);
+		mutex_unlock(&qti_hwkm_lock);
 		return -EINVAL;
 	}
 
@@ -1689,6 +1717,7 @@ int qcom_hwkm_derive_raw_secret_platform(
 		pr_err("%s: raw secret slot clear %d\n", __func__, err_clear);
 
 	qti_hwkm_clocks(false);
+	mutex_unlock(&qti_hwkm_lock);
 
 	return err_program;
 }

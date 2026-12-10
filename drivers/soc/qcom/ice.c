@@ -186,6 +186,18 @@ static void qcom_ice_optimization_enable(struct qcom_ice *ice)
  * However, we still care about if HWKM BIST failed (when supported) as
  * important functionality would fail later, so disable hwkm on failure.
  */
+/*
+ * When CONFIG_QTI_HW_KEY_MANAGER_V1 manages HWKM v1 (e.g. SM7350/shima),
+ * hwkm.c owns the ICE HWKM slave register aperture (0x8000+) and gates
+ * RPMH_HWKM_CLK (HK0) around every access. Touching HWKM_OFFSET() from
+ * ice.c without RPMH_HWKM_CLK enabled causes an unclocked NOC bus hang.
+ */
+static inline bool qcom_ice_hwkm_v1_managed(struct qcom_ice *ice)
+{
+	return IS_ENABLED(CONFIG_QTI_HW_KEY_MANAGER_V1) &&
+	       ice->hwkm_version == 1;
+}
+
 static int qcom_ice_wait_bist_status(struct qcom_ice *ice)
 {
 	u32 regval;
@@ -198,7 +210,7 @@ static int qcom_ice_wait_bist_status(struct qcom_ice *ice)
 	if (err)
 		dev_err(ice->dev, "Timed out waiting for ICE self-test to complete\n");
 
-	if (ice->use_hwkm) {
+	if (ice->use_hwkm && !qcom_ice_hwkm_v1_managed(ice)) {
 		bist_done_val = (ice->hwkm_version == 1) ?
 				 QCOM_ICE_HWKM_BIST_DONE_V1_VAL :
 				 QCOM_ICE_HWKM_BIST_DONE_V2_VAL;
@@ -217,7 +229,7 @@ static void qcom_ice_enable_standard_mode(struct qcom_ice *ice)
 {
 	u32 val = 0;
 
-	if (!ice->use_hwkm)
+	if (!ice->use_hwkm || qcom_ice_hwkm_v1_managed(ice))
 		return;
 
 	/*
@@ -244,7 +256,7 @@ static void qcom_ice_enable_standard_mode(struct qcom_ice *ice)
 
 static void qcom_ice_hwkm_init(struct qcom_ice *ice)
 {
-	if (!ice->use_hwkm)
+	if (!ice->use_hwkm || qcom_ice_hwkm_v1_managed(ice))
 		return;
 
 	/* Disable CRC checks. This HWKM feature is not used. */
@@ -329,7 +341,7 @@ EXPORT_SYMBOL_GPL(qcom_ice_suspend);
  */
 static int translate_hwkm_slot(struct qcom_ice *ice, int slot)
 {
-	if (!ice->use_hwkm)
+	if (!ice->use_hwkm || ice->hwkm_version == 1)
 		return slot;
 
 	int offset = 0;
