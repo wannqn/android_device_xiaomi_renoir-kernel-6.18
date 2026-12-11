@@ -8,7 +8,7 @@ Kernel 6.18.
 |---|---|
 | Device | Xiaomi Mi 11 Lite 5G (`renoir`, K9) |
 | SoC | Qualcomm Snapdragon 780G (SM7350 / `shima`) |
-| Version | Linux 6.18.63 (`6.18.63-Tempest`) |
+| Version | Linux 6.18 |
 | Base | ACK `android17-6.18`, with `android17-6.18-lts` merged in |
 | Layout | GKI: generic code built in, SoC and board drivers as loadable modules |
 | Config | `gki_defconfig` + `vendor/renoir.config` |
@@ -40,7 +40,8 @@ Kernel 6.18.
 **GKI & Core**
 - GKI KMI kept intact (KernelSU LKM compatible), BTF enabled
 - Rust enabled for `ashmem` and Rust Binder (`binder.impl=rust`)
-- Plain EAS + `schedutil` (WALT removed), fast PELT, `menu`/`teo` cpuidle
+- Plain EAS + `schedutil` (WALT removed), fast PELT, `qcom_lpm` CPU & cluster LPM (`qcom-cpu-lpm` / `qcom-cluster-lpm-gov`)
+- Updated `lib/lz4` (1.11.1) and `s2idle` / `arm-smmu` / `rpmh-rsc` / `hwkm` / `ice` / `ucsi` fixes for SM7350
 
 ## Building
 
